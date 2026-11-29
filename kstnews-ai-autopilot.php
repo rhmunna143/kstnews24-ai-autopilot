@@ -12,22 +12,24 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-class KSTNews_AI_AutoPilot {
+class KSTNews_AI_AutoPilot
+{
     private string $option_key = 'kstnews_ai_or_settings';
-    private string $log_key    = 'kstnews_ai_logs';
-    private string $state_key  = 'kstnews_ai_last_msg_id';
+    private string $log_key = 'kstnews_ai_logs';
+    private string $state_key = 'kstnews_ai_last_msg_id';
 
     private array $defaults = [
-        'or_api_key'   => '',
-        'or_api_keys'  => '',
-        'or_model'     => 'google/gemma-4-31b-it:free',
-        'tg_channel'   => 'basherkella',
-        'post_status'  => 'draft',
-        'auto_cron'    => 1,
-        'daily_limit'  => 150,
+        'or_api_key' => '',
+        'or_api_keys' => '',
+        'or_model' => 'google/gemma-4-31b-it:free',
+        'tg_channel' => 'basherkella',
+        'post_status' => 'draft',
+        'auto_cron' => 1,
+        'daily_limit' => 150,
     ];
 
-    public function __construct() {
+    public function __construct()
+    {
         add_action('admin_menu', [$this, 'register_admin_menu']);
         add_action('admin_init', [$this, 'handle_form_actions']);
         add_action('init', [$this, 'ensure_cron_scheduled']);
@@ -44,11 +46,13 @@ class KSTNews_AI_AutoPilot {
         add_action('wp_ajax_kst_test_api_ajax', [$this, 'ajax_test_api']);
     }
 
-    public function run_cron_job(): void {
+    public function run_cron_job(): void
+    {
         $this->run_pipeline(false);
     }
 
-    public function handle_worker_request(): void {
+    public function handle_worker_request(): void
+    {
         if (isset($_GET['kstnews_auto_worker'])) {
             // Bypass page caching plugins (LiteSpeed Cache, Cloudflare, etc.)
             nocache_headers();
@@ -58,7 +62,8 @@ class KSTNews_AI_AutoPilot {
         }
     }
 
-    public function heartbeat_cron_check(): void {
+    public function heartbeat_cron_check(): void
+    {
         $settings = $this->get_settings();
         if (empty($settings['auto_cron'])) {
             return;
@@ -73,18 +78,19 @@ class KSTNews_AI_AutoPilot {
         if ((time() - $last_run) >= 600) {
             if (!get_transient('kstnews_ai_cron_lock')) {
                 set_transient('kstnews_ai_cron_lock', 1, 180);
-                
+
                 // Spawn async non-blocking execution to worker endpoint
                 $url = add_query_arg('kstnews_auto_worker', '1', home_url('/'));
                 wp_remote_get($url, [
-                    'timeout'  => 2,
+                    'timeout' => 2,
                     'blocking' => false,
                 ]);
             }
         }
     }
 
-    public function get_24h_post_count(): int {
+    public function get_24h_post_count(): int
+    {
         $history = get_option('kstnews_ai_24h_history', []);
         if (!is_array($history)) {
             $history = [];
@@ -97,34 +103,37 @@ class KSTNews_AI_AutoPilot {
         return count($active);
     }
 
-    private function record_published_post_timestamp(): void {
+    private function record_published_post_timestamp(): void
+    {
         $history = get_option('kstnews_ai_24h_history', []);
         if (!is_array($history)) {
             $history = [];
         }
         $history[] = time();
-        $cutoff    = time() - 86400;
-        $history   = array_values(array_filter($history, fn($t) => is_numeric($t) && (int) $t > $cutoff));
+        $cutoff = time() - 86400;
+        $history = array_values(array_filter($history, fn($t) => is_numeric($t) && (int) $t > $cutoff));
         update_option('kstnews_ai_24h_history', $history);
     }
 
-    public function get_free_models_list(): array {
+    public function get_free_models_list(): array
+    {
         return [
-            'google/gemma-4-31b-it:free'                   => 'Google: Gemma 4 31B (Free - Recommended)',
-            'google/gemma-4-26b-a4b-it:free'               => 'Google: Gemma 4 26B A4B (Free)',
-            'nvidia/nemotron-3.5-lightning:free'           => 'NVIDIA: Nemotron 3.5 Lightning (Free - Fast)',
-            'nvidia/nemotron-3-ultra-550b-a55b:free'       => 'NVIDIA: Nemotron 3 Ultra 550B (Free)',
-            'nvidia/nemotron-3.5-super-vl:free'            => 'NVIDIA: Nemotron 3.5 Super VL (Free)',
-            'dots-studio/dots-3-note-preview:free'         => 'Dots Studio: Dots3-Note Preview (Free)',
-            'liquid/lfm-2.5-2.6b:free'                     => 'LiquidAI: LFM 2.5-2.6B (Free)',
-            'liquid/lfm-3-1.7b:free'                       => 'LiquidAI: LFM 3-1.7B (Free)',
-            'thinkingmachines/inkling-2-small:free'        => 'Thinking Machines: Inkling 2 Small (Free)',
+            'google/gemma-4-31b-it:free' => 'Google: Gemma 4 31B (Free - Recommended)',
+            'google/gemma-4-26b-a4b-it:free' => 'Google: Gemma 4 26B A4B (Free)',
+            'nvidia/nemotron-3.5-lightning:free' => 'NVIDIA: Nemotron 3.5 Lightning (Free - Fast)',
+            'nvidia/nemotron-3-ultra-550b-a55b:free' => 'NVIDIA: Nemotron 3 Ultra 550B (Free)',
+            'nvidia/nemotron-3.5-super-vl:free' => 'NVIDIA: Nemotron 3.5 Super VL (Free)',
+            'dots-studio/dots-3-note-preview:free' => 'Dots Studio: Dots3-Note Preview (Free)',
+            'liquid/lfm-2.5-2.6b:free' => 'LiquidAI: LFM 2.5-2.6B (Free)',
+            'liquid/lfm-3-1.7b:free' => 'LiquidAI: LFM 3-1.7B (Free)',
+            'thinkingmachines/inkling-2-small:free' => 'Thinking Machines: Inkling 2 Small (Free)',
             'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' => 'NVIDIA: Nemotron 3 Nano Omni (Free)',
-            'openrouter/free'                              => 'OpenRouter: Free Auto-Router (Free)',
+            'openrouter/free' => 'OpenRouter: Free Auto-Router (Free)',
         ];
     }
 
-    public function disable_self_pingbacks(&$links): void {
+    public function disable_self_pingbacks(&$links): void
+    {
         $home = home_url();
         foreach ($links as $l => $link) {
             if (strpos($link, $home) === 0) {
@@ -133,7 +142,8 @@ class KSTNews_AI_AutoPilot {
         }
     }
 
-    public function block_internal_pingbacks(array $commentdata): array {
+    public function block_internal_pingbacks(array $commentdata): array
+    {
         if (!empty($commentdata['comment_type']) && in_array($commentdata['comment_type'], ['pingback', 'trackback'], true)) {
             $home = home_url();
             $author_url = $commentdata['comment_author_url'] ?? '';
@@ -144,19 +154,20 @@ class KSTNews_AI_AutoPilot {
         return $commentdata;
     }
 
-    private function is_post_already_published(int $msg_id): bool {
+    private function is_post_already_published(int $msg_id): bool
+    {
         if ($msg_id <= 0) {
             return false;
         }
 
         $existing = get_posts([
-            'post_type'      => 'post',
-            'post_status'    => ['publish', 'draft', 'pending'],
-            'meta_key'       => '_kst_telegram_msg_id',
-            'meta_value'     => (string) $msg_id,
+            'post_type' => 'post',
+            'post_status' => ['publish', 'draft', 'pending'],
+            'meta_key' => '_kst_telegram_msg_id',
+            'meta_value' => (string) $msg_id,
             'posts_per_page' => 1,
-            'fields'         => 'ids',
-            'no_found_rows'  => true,
+            'fields' => 'ids',
+            'no_found_rows' => true,
         ]);
         if (!empty($existing)) {
             return true;
@@ -174,7 +185,8 @@ class KSTNews_AI_AutoPilot {
         return false;
     }
 
-    public function ensure_cron_scheduled(): void {
+    public function ensure_cron_scheduled(): void
+    {
         $settings = $this->get_settings();
         if (!empty($settings['auto_cron'])) {
             if (!wp_next_scheduled('kstnews_ai_cron_hook')) {
@@ -187,22 +199,26 @@ class KSTNews_AI_AutoPilot {
         }
     }
 
-    public static function on_activate(): void {
+    public static function on_activate(): void
+    {
         if (!wp_next_scheduled('kstnews_ai_cron_hook')) {
             wp_schedule_event(time() + 60, 'every_ten_minutes', 'kstnews_ai_cron_hook');
         }
     }
 
-    public static function on_deactivate(): void {
+    public static function on_deactivate(): void
+    {
         wp_clear_scheduled_hook('kstnews_ai_cron_hook');
     }
 
-    private function get_settings(): array {
+    private function get_settings(): array
+    {
         $saved = get_option($this->option_key, []);
         return wp_parse_args($saved, $this->defaults);
     }
 
-    public function get_api_keys_list(): array {
+    public function get_api_keys_list(): array
+    {
         $settings = $this->get_settings();
         $keys = [];
         if (!empty($settings['or_api_keys'])) {
@@ -221,9 +237,10 @@ class KSTNews_AI_AutoPilot {
         return array_values(array_unique($keys));
     }
 
-    public function get_standard_author_id(): int {
+    public function get_standard_author_id(): int
+    {
         $login = 'web-desk-protinidhi';
-        $user  = get_user_by('login', $login);
+        $user = get_user_by('login', $login);
         if ($user && !empty($user->ID)) {
             return (int) $user->ID;
         }
@@ -240,13 +257,13 @@ class KSTNews_AI_AutoPilot {
 
         // Safely create dedicated author user
         $userdata = [
-            'user_login'   => $login,
-            'user_pass'    => wp_generate_password(24, true, true),
+            'user_login' => $login,
+            'user_pass' => wp_generate_password(24, true, true),
             'display_name' => $name,
-            'nickname'     => $name,
-            'first_name'   => 'ওয়েব ডেস্ক',
-            'last_name'    => 'প্রতিনিধি',
-            'role'         => 'author',
+            'nickname' => $name,
+            'first_name' => 'ওয়েব ডেস্ক',
+            'last_name' => 'প্রতিনিধি',
+            'role' => 'author',
         ];
         $uid = wp_insert_user($userdata);
         if (!is_wp_error($uid) && is_numeric($uid) && (int) $uid > 0) {
@@ -256,15 +273,17 @@ class KSTNews_AI_AutoPilot {
         return get_current_user_id() ?: 1;
     }
 
-    public function add_cron_interval(array $schedules): array {
+    public function add_cron_interval(array $schedules): array
+    {
         $schedules['every_ten_minutes'] = [
             'interval' => 600,
-            'display'  => __('Every 10 Minutes', 'kstnews-ai-autopilot'),
+            'display' => __('Every 10 Minutes', 'kstnews-ai-autopilot'),
         ];
         return $schedules;
     }
 
-    public function register_admin_menu(): void {
+    public function register_admin_menu(): void
+    {
         add_menu_page(
             'KSTNews AI Bot',
             'KSTNews AI Bot',
@@ -276,7 +295,8 @@ class KSTNews_AI_AutoPilot {
         );
     }
 
-    public function handle_form_actions(): void {
+    public function handle_form_actions(): void
+    {
         if (!current_user_can('manage_options')) {
             return;
         }
@@ -306,13 +326,13 @@ class KSTNews_AI_AutoPilot {
             $primary_key = $submitted_keys[0] ?? '';
 
             $settings = [
-                'or_api_key'   => $primary_key,
-                'or_api_keys'  => implode("\n", $submitted_keys),
-                'or_model'     => sanitize_text_field($_POST['or_model'] ?? 'google/gemma-4-31b-it:free'),
-                'tg_channel'   => sanitize_text_field($_POST['tg_channel'] ?? 'basherkella'),
-                'post_status'  => sanitize_text_field($_POST['post_status'] ?? 'draft'),
-                'auto_cron'    => isset($_POST['auto_cron']) ? 1 : 0,
-                'daily_limit'  => max(1, absint($_POST['daily_limit'] ?? 150)),
+                'or_api_key' => $primary_key,
+                'or_api_keys' => implode("\n", $submitted_keys),
+                'or_model' => sanitize_text_field($_POST['or_model'] ?? 'google/gemma-4-31b-it:free'),
+                'tg_channel' => sanitize_text_field($_POST['tg_channel'] ?? 'basherkella'),
+                'post_status' => sanitize_text_field($_POST['post_status'] ?? 'draft'),
+                'auto_cron' => isset($_POST['auto_cron']) ? 1 : 0,
+                'daily_limit' => max(1, absint($_POST['daily_limit'] ?? 150)),
             ];
             update_option($this->option_key, $settings);
 
@@ -330,10 +350,12 @@ class KSTNews_AI_AutoPilot {
         }
     }
 
-    public function ajax_test_api(): void {
+    public function ajax_test_api(): void
+    {
         check_ajax_referer('kst_ai_ajax_nonce', 'security');
         if (!current_user_can('manage_options')) {
-            if (ob_get_length()) ob_clean();
+            if (ob_get_length())
+                ob_clean();
             wp_send_json_error(['message' => 'Unauthorized access.']);
         }
 
@@ -354,19 +376,20 @@ class KSTNews_AI_AutoPilot {
         }
 
         if (empty($submitted_keys)) {
-            if (ob_get_length()) ob_clean();
+            if (ob_get_length())
+                ob_clean();
             wp_send_json_error(['message' => 'Please enter at least one OpenRouter API Key first.']);
         }
 
         $settings = $this->get_settings();
-        $model    = trim($_POST['or_model'] ?? $settings['or_model']);
-        $results  = [];
+        $model = trim($_POST['or_model'] ?? $settings['or_model']);
+        $results = [];
         $all_failed = true;
 
         foreach ($submitted_keys as $idx => $k) {
-            $masked   = (strlen($k) > 14) ? substr($k, 0, 9) . '...' . substr($k, -4) : 'Key #' . ($idx + 1);
-            $start    = microtime(true);
-            $res      = $this->call_openrouter_raw($k, $model, 'Reply with the single word: OK', 300, 25, false);
+            $masked = (strlen($k) > 14) ? substr($k, 0, 9) . '...' . substr($k, -4) : 'Key #' . ($idx + 1);
+            $start = microtime(true);
+            $res = $this->call_openrouter_raw($k, $model, 'Reply with the single word: OK', 300, 25, false);
             $duration = round(microtime(true) - $start, 2);
 
             if (isset($res['error'])) {
@@ -374,7 +397,7 @@ class KSTNews_AI_AutoPilot {
             } else {
                 $all_failed = false;
                 $used_model = $res['model'] ?? $model;
-                $results[]  = '<strong>' . esc_html($masked) . '</strong>: <span style="color:#15803d;">&#10004; OK</span> (' . esc_html($used_model) . ' in ' . $duration . 's)';
+                $results[] = '<strong>' . esc_html($masked) . '</strong>: <span style="color:#15803d;">&#10004; OK</span> (' . esc_html($used_model) . ' in ' . $duration . 's)';
             }
         }
 
@@ -390,10 +413,12 @@ class KSTNews_AI_AutoPilot {
         }
     }
 
-    public function ajax_run_pipeline(): void {
+    public function ajax_run_pipeline(): void
+    {
         check_ajax_referer('kst_ai_ajax_nonce', 'security');
         if (!current_user_can('manage_options')) {
-            if (ob_get_length()) ob_clean();
+            if (ob_get_length())
+                ob_clean();
             wp_send_json_error(['message' => 'Unauthorized access.']);
         }
 
@@ -406,18 +431,20 @@ class KSTNews_AI_AutoPilot {
         wp_send_json_success($result);
     }
 
-    private function add_log(int $msg_id, string $status, string $details): void {
+    private function add_log(int $msg_id, string $status, string $details): void
+    {
         $logs = get_option($this->log_key, []);
         array_unshift($logs, [
-            'time'    => current_time('Y-m-d H:i:s'),
-            'msg_id'  => $msg_id,
-            'status'  => $status,
+            'time' => current_time('Y-m-d H:i:s'),
+            'msg_id' => $msg_id,
+            'status' => $status,
             'details' => $details,
         ]);
         update_option($this->log_key, array_slice($logs, 0, 30));
     }
 
-    public function run_pipeline(bool $is_manual = false): array {
+    public function run_pipeline(bool $is_manual = false): array
+    {
         // Prevent concurrent overlapping runs
         if (!$is_manual) {
             if (get_transient('kstnews_ai_pipeline_lock')) {
@@ -430,45 +457,48 @@ class KSTNews_AI_AutoPilot {
 
         $settings = $this->get_settings();
         $api_keys = $this->get_api_keys_list();
-        $model    = trim($settings['or_model']);
-        $channel  = trim($settings['tg_channel'], '@/ ');
-        $status   = $settings['post_status'];
+        $model = trim($settings['or_model']);
+        $channel = trim($settings['tg_channel'], '@/ ');
+        $status = $settings['post_status'];
 
         // Enforce daily post limit (default: 150 posts in rolling 24-hour window)
         $daily_limit = (int) ($settings['daily_limit'] ?? 150);
-        $count_24h   = $this->get_24h_post_count();
+        $count_24h = $this->get_24h_post_count();
         if ($count_24h >= $daily_limit) {
             if (!$is_manual) {
                 delete_transient('kstnews_ai_pipeline_lock');
             }
             $limit_msg = "Daily post limit of {$daily_limit} posts reached ({$count_24h} published in last 24h). Autopilot paused.";
             return [
-                'status'  => 'limit_reached',
+                'status' => 'limit_reached',
                 'message' => $limit_msg,
             ];
         }
 
         if (empty($api_keys)) {
-            if (!$is_manual) delete_transient('kstnews_ai_pipeline_lock');
+            if (!$is_manual)
+                delete_transient('kstnews_ai_pipeline_lock');
             return ['status' => 'error', 'message' => 'No OpenRouter API Keys configured. Please add an API key in settings.'];
         }
 
         $url = "https://t.me/s/" . urlencode($channel);
         $response = wp_remote_get($url, [
-            'timeout'    => 20,
+            'timeout' => 20,
             'user-agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         ]);
 
         if (is_wp_error($response)) {
-            if (!$is_manual) delete_transient('kstnews_ai_pipeline_lock');
+            if (!$is_manual)
+                delete_transient('kstnews_ai_pipeline_lock');
             return ['status' => 'error', 'message' => 'Telegram connection error: ' . $response->get_error_message()];
         }
 
-        $html  = wp_remote_retrieve_body($response);
+        $html = wp_remote_retrieve_body($response);
         $posts = $this->parse_telegram_html($html);
 
         if (empty($posts)) {
-            if (!$is_manual) delete_transient('kstnews_ai_pipeline_lock');
+            if (!$is_manual)
+                delete_transient('kstnews_ai_pipeline_lock');
             return ['status' => 'error', 'message' => 'No public posts found on t.me/s/' . esc_html($channel)];
         }
 
@@ -498,9 +528,10 @@ class KSTNews_AI_AutoPilot {
         if (empty($candidates)) {
             $latest_channel_id = end($posts)['id'] ?? $last_id;
             update_option($this->state_key, max($last_id, $latest_channel_id));
-            if (!$is_manual) delete_transient('kstnews_ai_pipeline_lock');
+            if (!$is_manual)
+                delete_transient('kstnews_ai_pipeline_lock');
             return [
-                'status'  => 'info',
+                'status' => 'info',
                 'message' => "All recent Telegram posts on @{$channel} have already been published in WordPress! Waiting for new channel updates (Latest: #{$latest_channel_id}).",
             ];
         }
@@ -542,21 +573,23 @@ class KSTNews_AI_AutoPilot {
         if (!$tg_post) {
             $latest_channel_id = end($posts)['id'] ?? $last_id;
             update_option($this->state_key, max($last_id, $latest_channel_id));
-            if (!$is_manual) delete_transient('kstnews_ai_pipeline_lock');
+            if (!$is_manual)
+                delete_transient('kstnews_ai_pipeline_lock');
             return [
-                'status'  => 'info',
+                'status' => 'info',
                 'message' => "All recent posts on @{$channel} checked. No unposted items with media (photo/video) found. Waiting for new channel updates.",
             ];
         }
 
-        $msg_id  = $tg_post['id'];
+        $msg_id = $tg_post['id'];
         $published_posts = [];
 
         $news = $this->polish_with_openrouter($tg_post['text'], $api_keys, $model);
         if (!$news || isset($news['error'])) {
             $err = $news['error'] ?? 'Invalid AI response';
             $this->add_log($msg_id, 'AI Error', $err);
-            if (!$is_manual) delete_transient('kstnews_ai_pipeline_lock');
+            if (!$is_manual)
+                delete_transient('kstnews_ai_pipeline_lock');
             return ['status' => 'error', 'message' => "AI Error on #{$msg_id}: " . $err];
         }
 
@@ -564,7 +597,8 @@ class KSTNews_AI_AutoPilot {
             $reason = $news['skipReason'] ?? 'Non-news or AdSense policy violation';
             $this->add_log($msg_id, 'Rejected by AI', $reason);
             update_option($this->state_key, max($last_id, $msg_id));
-            if (!$is_manual) delete_transient('kstnews_ai_pipeline_lock');
+            if (!$is_manual)
+                delete_transient('kstnews_ai_pipeline_lock');
             return ['status' => 'rejected', 'message' => "Post #{$msg_id} rejected by AI: " . $reason];
         }
 
@@ -574,7 +608,7 @@ class KSTNews_AI_AutoPilot {
             $att_id = $this->download_and_resize_image($img_url, $news['title'], $is_featured);
             if ($att_id) {
                 $uploaded_images[] = [
-                    'id'  => $att_id,
+                    'id' => $att_id,
                     'url' => wp_get_attachment_url($att_id),
                 ];
             }
@@ -595,7 +629,7 @@ class KSTNews_AI_AutoPilot {
 
         // Standardized Author Byline
         $author_name = 'ওয়েব ডেস্ক - প্রতিনিধি';
-        $author_id   = $this->get_standard_author_id();
+        $author_id = $this->get_standard_author_id();
         $byline_html = '<p class="kst-byline" style="color:#64748b; font-size:13px; margin:4px 0 16px 0; border-bottom:1px solid #e2e8f0; padding-bottom:8px;"><strong>প্রতিবেদক:</strong> ' . esc_html($author_name) . ' | <strong>প্রকাশিত:</strong> ' . esc_html(current_time('d F, Y, h:i A')) . '</p>';
 
         $content = '<p><strong>ক্যাটাগরি:</strong> ' . esc_html(implode(' / ', $news['categories'] ?? ['জাতীয়'])) . '</p>';
@@ -644,15 +678,15 @@ class KSTNews_AI_AutoPilot {
         $content .= '<hr/><p><strong>ট্যাগসমূহ:</strong><br/>' . esc_html(implode(', ', $tags)) . '</p>';
 
         $post_id = wp_insert_post([
-            'post_title'     => wp_strip_all_tags($news['title']),
-            'post_name'      => sanitize_title($news['englishSlug'] ?? $news['title']),
-            'post_excerpt'   => sanitize_text_field($news['metaDescription'] ?? ''),
-            'post_content'   => $content,
-            'post_status'    => $status,
-            'post_author'    => $author_id,
-            'post_category'  => $cat_ids,
-            'tags_input'     => $tags,
-            'ping_status'    => 'closed',
+            'post_title' => wp_strip_all_tags($news['title']),
+            'post_name' => sanitize_title($news['englishSlug'] ?? $news['title']),
+            'post_excerpt' => sanitize_text_field($news['metaDescription'] ?? ''),
+            'post_content' => $content,
+            'post_status' => $status,
+            'post_author' => $author_id,
+            'post_category' => $cat_ids,
+            'tags_input' => $tags,
+            'ping_status' => 'closed',
             'comment_status' => 'closed',
         ]);
 
@@ -670,15 +704,15 @@ class KSTNews_AI_AutoPilot {
 
             $used_model = $news['used_model'] ?? $model;
             $model_note = ($used_model !== $model) ? " (fallback: " . esc_html($used_model) . ")" : "";
-            $key_note   = (!empty($news['used_key_index']) && $news['used_key_index'] > 1) ? " [Key #" . $news['used_key_index'] . "]" : "";
+            $key_note = (!empty($news['used_key_index']) && $news['used_key_index'] > 1) ? " [Key #" . $news['used_key_index'] . "]" : "";
 
             $permalink = get_permalink($post_id);
             $this->add_log($msg_id, 'Published' . $model_note . $key_note, '<a href="' . esc_url($permalink) . '" target="_blank">' . esc_html($news['title']) . '</a>');
             $published_posts[] = [
-                'id'    => $post_id,
+                'id' => $post_id,
                 'title' => $news['title'],
-                'link'  => $permalink,
-                'msg'   => $msg_id,
+                'link' => $permalink,
+                'msg' => $msg_id,
                 'model' => $used_model,
             ];
         }
@@ -687,19 +721,20 @@ class KSTNews_AI_AutoPilot {
             delete_transient('kstnews_ai_pipeline_lock');
         }
 
-        $used_model  = $news['used_model'] ?? $model;
-        $key_msg     = (!empty($news['used_key_index']) && $news['used_key_index'] > 1) ? " (Used API Key #{$news['used_key_index']})" : "";
+        $used_model = $news['used_model'] ?? $model;
+        $key_msg = (!empty($news['used_key_index']) && $news['used_key_index'] > 1) ? " (Used API Key #{$news['used_key_index']})" : "";
         $success_msg = 'Article generated and saved successfully via OpenRouter!' . (($used_model !== $model) ? " (Used fallback model: {$used_model})" : "") . $key_msg;
 
         return [
-            'status'    => 'success',
-            'message'   => $success_msg,
+            'status' => 'success',
+            'message' => $success_msg,
             'published' => $published_posts,
-            'last_id'   => max($last_id, $msg_id ?? $last_id),
+            'last_id' => max($last_id, $msg_id ?? $last_id),
         ];
     }
 
-    private function has_excessive_latin_text(string $text, int $max_allowed_latin = 4): bool {
+    private function has_excessive_latin_text(string $text, int $max_allowed_latin = 4): bool
+    {
         // Strip HTML tags and entities
         $clean = wp_strip_all_tags(html_entity_decode($text, ENT_QUOTES, 'UTF-8'));
         // Strip URLs
@@ -713,9 +748,10 @@ class KSTNews_AI_AutoPilot {
         return ($latin_count > $max_allowed_latin);
     }
 
-    private function validate_news_quality(array $news): ?string {
+    private function validate_news_quality(array $news): ?string
+    {
         $raw_title = (string) ($news['title'] ?? '');
-        $title     = trim(wp_strip_all_tags(html_entity_decode($raw_title, ENT_QUOTES, 'UTF-8')));
+        $title = trim(wp_strip_all_tags(html_entity_decode($raw_title, ENT_QUOTES, 'UTF-8')));
 
         // 1. Title presence & length
         if ($title === '') {
@@ -765,7 +801,7 @@ class KSTNews_AI_AutoPilot {
         }
 
         // 6. Body validation
-        $raw_body   = (string) ($news['articleHtml'] ?? '');
+        $raw_body = (string) ($news['articleHtml'] ?? '');
         $clean_body = trim(wp_strip_all_tags(html_entity_decode($raw_body, ENT_QUOTES, 'UTF-8')));
         $clean_body = preg_replace('/https?:\/\/\S+/i', '', $clean_body);
 
@@ -801,7 +837,8 @@ class KSTNews_AI_AutoPilot {
         return null;
     }
 
-    private function call_openrouter_raw($api_key, string $model, string $prompt, int $max_tokens = 2200, int $timeout = 45, bool $allow_fallback = true): array {
+    private function call_openrouter_raw($api_key, string $model, string $prompt, int $max_tokens = 2200, int $timeout = 45, bool $allow_fallback = true): array
+    {
         $keys = [];
         if (is_array($api_key)) {
             $keys = array_values(array_filter(array_map('trim', $api_key)));
@@ -817,7 +854,7 @@ class KSTNews_AI_AutoPilot {
         }
 
         $clean_model = trim($model) ?: 'google/gemma-4-31b-it:free';
-        $endpoint    = 'https://openrouter.ai/api/v1/chat/completions';
+        $endpoint = 'https://openrouter.ai/api/v1/chat/completions';
 
         if ($allow_fallback) {
             $free_pool = array_keys($this->get_free_models_list());
@@ -831,7 +868,7 @@ class KSTNews_AI_AutoPilot {
         }
 
         $last_error = 'Empty output from all API keys and candidate models.';
-        $key_count  = count($keys);
+        $key_count = count($keys);
 
         // Key-rotation loop: iterate through available API keys on rate limit/quota errors
         foreach ($keys as $k_idx => $current_key) {
@@ -847,20 +884,20 @@ class KSTNews_AI_AutoPilot {
                 }
 
                 $payload = [
-                    'model'       => $try_model,
-                    'messages'    => [
+                    'model' => $try_model,
+                    'messages' => [
                         [
-                            'role'    => 'system',
+                            'role' => 'system',
                             'content' => 'You are a professional Bengali news editor API that outputs only valid raw JSON objects without markdown formatting or explanations.',
                         ],
                         [
-                            'role'    => 'user',
+                            'role' => 'user',
                             'content' => $prompt,
                         ],
                     ],
                     'temperature' => 0.25,
-                    'max_tokens'  => $max_tokens,
-                    'reasoning'   => [
+                    'max_tokens' => $max_tokens,
+                    'reasoning' => [
                         'max_tokens' => 350,
                     ],
                 ];
@@ -868,14 +905,14 @@ class KSTNews_AI_AutoPilot {
                 $json_payload = wp_json_encode($payload);
 
                 $response = wp_remote_post($endpoint, [
-                    'headers'     => [
-                        'Content-Type'  => 'application/json; charset=utf-8',
+                    'headers' => [
+                        'Content-Type' => 'application/json; charset=utf-8',
                         'Authorization' => 'Bearer ' . trim($current_key),
-                        'HTTP-Referer'  => home_url('/'),
-                        'X-Title'       => 'KSTNews24 AI AutoPilot',
+                        'HTTP-Referer' => home_url('/'),
+                        'X-Title' => 'KSTNews24 AI AutoPilot',
                     ],
-                    'body'        => $json_payload,
-                    'timeout'     => $timeout,
+                    'body' => $json_payload,
+                    'timeout' => $timeout,
                     'data_format' => 'body',
                 ]);
 
@@ -885,8 +922,8 @@ class KSTNews_AI_AutoPilot {
                 }
 
                 $http_code = (int) wp_remote_retrieve_response_code($response);
-                $raw_body  = wp_remote_retrieve_body($response);
-                $data      = json_decode($raw_body, true);
+                $raw_body = wp_remote_retrieve_body($response);
+                $data = json_decode($raw_body, true);
 
                 if ($http_code !== 200 || isset($data['error']) || isset($data['choices'][0]['error'])) {
                     $err_msg = $data['error']['message']
@@ -902,10 +939,10 @@ class KSTNews_AI_AutoPilot {
                         $http_code === 401 ||
                         $http_code === 402 ||
                         $http_code === 403 ||
-                        stripos((string)$err_msg, 'quota') !== false ||
-                        stripos((string)$err_msg, 'credit') !== false ||
-                        stripos((string)$err_msg, 'insufficient') !== false ||
-                        stripos((string)$err_msg, 'balance') !== false
+                        stripos((string) $err_msg, 'quota') !== false ||
+                        stripos((string) $err_msg, 'credit') !== false ||
+                        stripos((string) $err_msg, 'insufficient') !== false ||
+                        stripos((string) $err_msg, 'balance') !== false
                     );
 
                     if ($is_account_limit) {
@@ -915,7 +952,7 @@ class KSTNews_AI_AutoPilot {
                         break; // Switch to next API key immediately
                     }
 
-                    if ($http_code === 429 || stripos((string)$err_msg, 'rate limit') !== false) {
+                    if ($http_code === 429 || stripos((string) $err_msg, 'rate limit') !== false) {
                         set_transient('kst_rl_' . md5($try_model), 1, 90);
                         if ($key_count > 1) {
                             set_transient('kst_key_rl_' . md5($current_key), 1, 60);
@@ -928,7 +965,7 @@ class KSTNews_AI_AutoPilot {
                 }
 
                 $msg_obj = $data['choices'][0]['message'] ?? [];
-                $text    = trim((string) ($msg_obj['content'] ?? ''));
+                $text = trim((string) ($msg_obj['content'] ?? ''));
 
                 if ($text === '') {
                     $text = trim((string) ($data['output_text'] ?? ($data['output'][0]['content'][0]['text'] ?? '')));
@@ -958,14 +995,14 @@ class KSTNews_AI_AutoPilot {
 
                 if ($text !== '') {
                     return [
-                        'text'      => $text,
-                        'model'     => $data['model'] ?? $try_model,
+                        'text' => $text,
+                        'model' => $data['model'] ?? $try_model,
                         'key_index' => $k_idx + 1,
                     ];
                 }
 
                 $finish_reason = $data['choices'][0]['finish_reason'] ?? 'unknown';
-                $last_error    = "Empty output from {$try_model} (finish_reason: {$finish_reason})";
+                $last_error = "Empty output from {$try_model} (finish_reason: {$finish_reason})";
                 if ($finish_reason === 'length') {
                     set_transient('kst_rl_' . md5($try_model), 1, 60);
                 }
@@ -979,7 +1016,8 @@ class KSTNews_AI_AutoPilot {
         return ['error' => $last_error];
     }
 
-    private function polish_with_openrouter(string $raw_text, $api_key, string $model): ?array {
+    private function polish_with_openrouter(string $raw_text, $api_key, string $model): ?array
+    {
         $safe_text = mb_substr(trim($raw_text), 0, 3500);
 
         $prompt = "You are the Senior Chief Bengali News Editor for kstnews24.com.\n"
@@ -1019,8 +1057,10 @@ class KSTNews_AI_AutoPilot {
         }
 
         // If flagged as not genuine news or not AdSense safe, return cleanly for proper logging
-        if ((isset($parsed['isGenuineNews']) && empty($parsed['isGenuineNews'])) ||
-            (isset($parsed['isAdSenseSafe']) && empty($parsed['isAdSenseSafe']))) {
+        if (
+            (isset($parsed['isGenuineNews']) && empty($parsed['isGenuineNews'])) ||
+            (isset($parsed['isAdSenseSafe']) && empty($parsed['isAdSenseSafe']))
+        ) {
             return $parsed;
         }
 
@@ -1037,7 +1077,8 @@ class KSTNews_AI_AutoPilot {
         return $parsed;
     }
 
-    private function extract_clean_json(string $raw): ?array {
+    private function extract_clean_json(string $raw): ?array
+    {
         // 1. Direct decode attempt
         $decoded = json_decode(trim($raw), true);
         if (is_array($decoded) && (isset($decoded['isGenuineNews']) || isset($decoded['title']))) {
@@ -1071,7 +1112,8 @@ class KSTNews_AI_AutoPilot {
         // Check each { starting point against last_brace (in reverse order first)
         $reversed = array_reverse($brace_positions);
         foreach ($reversed as $start) {
-            if ($start >= $last_brace) continue;
+            if ($start >= $last_brace)
+                continue;
             $candidate = substr($cleaned, $start, $last_brace - $start + 1);
 
             $p = json_decode($candidate, true);
@@ -1114,8 +1156,9 @@ class KSTNews_AI_AutoPilot {
 
         return null;
     }
-    
-    private function parse_telegram_html(string $html): array {
+
+    private function parse_telegram_html(string $html): array
+    {
         $results = [];
         libxml_use_internal_errors(true);
         $dom = new DOMDocument();
@@ -1125,17 +1168,18 @@ class KSTNews_AI_AutoPilot {
         $nodes = $xpath->query("//div[contains(@class, 'tgme_widget_message') and @data-post]");
         foreach ($nodes as $node) {
             $data_post = $node->getAttribute('data-post');
-            $parts     = explode('/', $data_post);
-            $msg_id    = isset($parts[1]) ? (int) $parts[1] : 0;
-            if (!$msg_id) continue;
+            $parts = explode('/', $data_post);
+            $msg_id = isset($parts[1]) ? (int) $parts[1] : 0;
+            if (!$msg_id)
+                continue;
 
             $text_nodes = $xpath->query(".//div[contains(@class, 'tgme_widget_message_text')]", $node);
-            $text       = '';
+            $text = '';
             if ($text_nodes->length > 0) {
                 $text = trim($text_nodes->item(0)->textContent);
             }
 
-            $images      = [];
+            $images = [];
             $photo_nodes = $xpath->query(".//a[contains(@class, 'tgme_widget_message_photo_wrap')]", $node);
             foreach ($photo_nodes as $p_node) {
                 $style = $p_node->getAttribute('style');
@@ -1154,25 +1198,26 @@ class KSTNews_AI_AutoPilot {
                 }
             }
 
-            $video_url   = '';
+            $video_url = '';
             $video_nodes = $xpath->query(".//video[@src]", $node);
             if ($video_nodes->length > 0) {
                 $video_url = $video_nodes->item(0)->getAttribute('src');
             }
 
             $results[] = [
-                'id'     => $msg_id,
-                'text'   => $text,
+                'id' => $msg_id,
+                'text' => $text,
                 'images' => $images,
-                'video'  => $video_url,
+                'video' => $video_url,
             ];
         }
         return $results;
     }
 
-    private function is_spam_or_ad(string $text): bool {
+    private function is_spam_or_ad(string $text): bool
+    {
         $keywords = ['#বিজ্ঞাপন', '#ad', '#sponsored', 'প্রমোশন', 'ইনবক্স করুন', 'অর্ডার করতে', '1xbet', 'melbet', 'বেকআপ চ্যানেল'];
-        $lower    = mb_strtolower($text);
+        $lower = mb_strtolower($text);
         foreach ($keywords as $kw) {
             if (mb_strpos($lower, mb_strtolower($kw)) !== false) {
                 return true;
@@ -1181,32 +1226,34 @@ class KSTNews_AI_AutoPilot {
         return false;
     }
 
-    private function download_and_resize_image(string $img_url, string $title, bool $is_featured = true): int {
+    private function download_and_resize_image(string $img_url, string $title, bool $is_featured = true): int
+    {
         $res = wp_remote_get($img_url, ['timeout' => 25]);
         if (is_wp_error($res) || wp_remote_retrieve_response_code($res) !== 200) {
             return 0;
         }
 
         $raw_bytes = wp_remote_retrieve_body($res);
-        $src       = @imagecreatefromstring($raw_bytes);
-        if (!$src) return 0;
+        $src = @imagecreatefromstring($raw_bytes);
+        if (!$src)
+            return 0;
 
         $src_w = imagesx($src);
         $src_h = imagesy($src);
 
         if ($is_featured) {
-            $dst_w  = 1200;
-            $dst_h  = 630;
+            $dst_w = 1200;
+            $dst_h = 630;
             $canvas = imagecreatetruecolor($dst_w, $dst_h);
-            $bg     = imagecolorallocate($canvas, 18, 24, 38);
+            $bg = imagecolorallocate($canvas, 18, 24, 38);
             imagefill($canvas, 0, 0, $bg);
 
             $src_ratio = $src_w / max($src_h, 1);
 
             if ($src_ratio > 1.25) {
-                $scale    = max($dst_w / $src_w, $dst_h / $src_h);
-                $new_w    = (int) ($src_w * $scale);
-                $new_h    = (int) ($src_h * $scale);
+                $scale = max($dst_w / $src_w, $dst_h / $src_h);
+                $new_w = (int) ($src_w * $scale);
+                $new_h = (int) ($src_h * $scale);
                 $offset_x = (int) (($dst_w - $new_w) / 2);
                 $offset_y = (int) (($dst_h - $new_h) / 2);
                 imagecopyresampled($canvas, $src, $offset_x, $offset_y, 0, 0, $new_w, $new_h, $src_w, $src_h);
@@ -1218,17 +1265,17 @@ class KSTNews_AI_AutoPilot {
                 imagefilter($canvas, IMG_FILTER_BRIGHTNESS, -35);
 
                 $scale_contain = min($dst_w / $src_w, $dst_h / $src_h);
-                $fg_w          = (int) ($src_w * $scale_contain);
-                $fg_h          = (int) ($src_h * $scale_contain);
-                $fg_x          = (int) (($dst_w - $fg_w) / 2);
-                $fg_y          = (int) (($dst_h - $fg_h) / 2);
+                $fg_w = (int) ($src_w * $scale_contain);
+                $fg_h = (int) ($src_h * $scale_contain);
+                $fg_x = (int) (($dst_w - $fg_w) / 2);
+                $fg_y = (int) (($dst_h - $fg_h) / 2);
                 imagecopyresampled($canvas, $src, $fg_x, $fg_y, 0, 0, $fg_w, $fg_h, $src_w, $src_h);
             }
         } else {
-            $max_w  = 1200;
-            $ratio  = $src_w > $max_w ? ($max_w / $src_w) : 1;
-            $dst_w  = (int) ($src_w * $ratio);
-            $dst_h  = (int) ($src_h * $ratio);
+            $max_w = 1200;
+            $ratio = $src_w > $max_w ? ($max_w / $src_w) : 1;
+            $dst_w = (int) ($src_w * $ratio);
+            $dst_h = (int) ($src_h * $ratio);
             $canvas = imagecreatetruecolor($dst_w, $dst_h);
             imagecopyresampled($canvas, $src, 0, 0, 0, 0, $dst_w, $dst_h, $src_w, $src_h);
         }
@@ -1242,9 +1289,10 @@ class KSTNews_AI_AutoPilot {
         return $this->save_to_media_library($jpeg_data, 'kstnews24-' . time() . '-' . wp_rand(100, 999) . '.jpg', $title);
     }
 
-    private function generate_fallback_banner(string $title): int {
+    private function generate_fallback_banner(string $title): int
+    {
         $canvas = imagecreatetruecolor(1200, 630);
-        $bg     = imagecolorallocate($canvas, 139, 0, 0);
+        $bg = imagecolorallocate($canvas, 139, 0, 0);
         imagefill($canvas, 0, 0, $bg);
         ob_start();
         imagejpeg($canvas, null, 85);
@@ -1253,15 +1301,17 @@ class KSTNews_AI_AutoPilot {
         return $this->save_to_media_library($jpeg_data, 'kstnews24-breaking-' . time() . '.jpg', $title);
     }
 
-    private function save_to_media_library(string $buffer, string $filename, string $alt_title): int {
+    private function save_to_media_library(string $buffer, string $filename, string $alt_title): int
+    {
         $upload = wp_upload_bits($filename, null, $buffer);
-        if (!empty($upload['error'])) return 0;
+        if (!empty($upload['error']))
+            return 0;
 
         $attachment = [
             'post_mime_type' => 'image/jpeg',
-            'post_title'     => sanitize_text_field($alt_title),
-            'post_content'   => '',
-            'post_status'    => 'inherit',
+            'post_title' => sanitize_text_field($alt_title),
+            'post_content' => '',
+            'post_status' => 'inherit',
         ];
         $attach_id = wp_insert_attachment($attachment, $upload['file']);
         require_once(ABSPATH . 'wp-admin/includes/image.php');
@@ -1271,9 +1321,11 @@ class KSTNews_AI_AutoPilot {
         return $attach_id;
     }
 
-    private function get_related_posts_html(int $cat_id): string {
+    private function get_related_posts_html(int $cat_id): string
+    {
         $q = get_posts(['category' => $cat_id, 'numberposts' => 2, 'post_status' => 'publish']);
-        if (empty($q)) return '';
+        if (empty($q))
+            return '';
         $items = '';
         foreach ($q as $p) {
             $items .= '<li><a href="' . esc_url(get_permalink($p->ID)) . '"><strong>' . esc_html($p->post_title) . '</strong></a></li>';
@@ -1281,14 +1333,15 @@ class KSTNews_AI_AutoPilot {
         return '<div style="background:#f8f9fa;border-left:4px solid #e63946;padding:12px 16px;margin:20px 0;"><p style="margin:0 0 6px 0;"><strong>আরও পড়ুন:</strong></p><ul style="margin:0;padding-left:20px;">' . $items . '</ul></div>';
     }
 
-    public function render_admin_ui(): void {
-        $settings   = $this->get_settings();
-        $logs       = get_option($this->log_key, []);
-        $last_id    = get_option($this->state_key, 0);
+    public function render_admin_ui(): void
+    {
+        $settings = $this->get_settings();
+        $logs = get_option($this->log_key, []);
+        $last_id = get_option($this->state_key, 0);
         $ajax_nonce = wp_create_nonce('kst_ai_ajax_nonce');
-        $count_24h  = $this->get_24h_post_count();
-        $limit_24h  = (int) ($settings['daily_limit'] ?? 150);
-        $last_cron  = (int) get_option('kstnews_ai_last_cron_run', 0);
+        $count_24h = $this->get_24h_post_count();
+        $limit_24h = (int) ($settings['daily_limit'] ?? 150);
+        $last_cron = (int) get_option('kstnews_ai_last_cron_run', 0);
         $worker_url = add_query_arg('kstnews_auto_worker', '1', home_url('/'));
         ?>
         <div class="wrap">
@@ -1296,7 +1349,8 @@ class KSTNews_AI_AutoPilot {
             <?php settings_errors('kst_msg'); ?>
 
             <div style="display:flex; gap:24px; flex-wrap:wrap; margin-top:20px;">
-                <div style="background:#fff; padding:20px; border:1px solid #ccd0d4; border-radius:6px; flex:1; min-width:340px;">
+                <div
+                    style="background:#fff; padding:20px; border:1px solid #ccd0d4; border-radius:6px; flex:1; min-width:340px;">
                     <h2>1. OpenRouter & Telegram Configuration</h2>
                     <form method="post">
                         <?php wp_nonce_field('kst_ai_nonce'); ?>
@@ -1304,76 +1358,102 @@ class KSTNews_AI_AutoPilot {
                             <tr>
                                 <th>OpenRouter API Key(s)</th>
                                 <td>
-                                    <div id="kst-keys-container" style="display:flex; flex-direction:column; gap:8px; margin-bottom:8px;">
+                                    <div id="kst-keys-container"
+                                        style="display:flex; flex-direction:column; gap:8px; margin-bottom:8px;">
                                         <?php
                                         $configured_keys = $this->get_api_keys_list();
                                         if (empty($configured_keys)) {
                                             $configured_keys = [''];
                                         }
                                         foreach ($configured_keys as $idx => $k):
-                                        ?>
+                                            ?>
                                             <div class="kst-key-row" style="display:flex; gap:8px; align-items:center;">
-                                                <input type="password" name="or_api_keys[]" value="<?php echo esc_attr($k); ?>" class="regular-text kst-api-key-input" style="flex:1; max-width:420px; font-family:monospace;" placeholder="sk-or-v1-..." autocomplete="off" />
-                                                <button type="button" class="button kst-toggle-visibility-btn" aria-label="Show API key">Show</button>
-                                                <button type="button" class="button kst-remove-key-btn" title="Remove this key" style="<?php echo (count($configured_keys) === 1) ? 'display:none;' : ''; ?> color:#ef4444;" aria-label="Remove API key">&times;</button>
+                                                <input type="password" name="or_api_keys[]" value="<?php echo esc_attr($k); ?>"
+                                                    class="regular-text kst-api-key-input"
+                                                    style="flex:1; max-width:420px; font-family:monospace;"
+                                                    placeholder="sk-or-v1-..." autocomplete="off" />
+                                                <button type="button" class="button kst-toggle-visibility-btn"
+                                                    aria-label="Show API key">Show</button>
+                                                <button type="button" class="button kst-remove-key-btn" title="Remove this key"
+                                                    style="<?php echo (count($configured_keys) === 1) ? 'display:none;' : ''; ?> color:#ef4444;"
+                                                    aria-label="Remove API key">&times;</button>
                                             </div>
                                         <?php endforeach; ?>
                                     </div>
-                                    <button type="button" id="kst-add-key-btn" class="button button-secondary" style="margin-bottom:8px;">+ Add Another API Key</button>
+                                    <button type="button" id="kst-add-key-btn" class="button button-secondary"
+                                        style="margin-bottom:8px;">+ Add Another API Key</button>
                                     <p class="description" style="margin-top:2px;">
-                                        <strong>Multi-Key Failover Pool:</strong> Add multiple OpenRouter API keys. AutoPilot will automatically rotate to the next key if one key exhausts credits or hits rate limits (429/402).
+                                        <strong>Multi-Key Failover Pool:</strong> Add multiple OpenRouter API keys. AutoPilot
+                                        will automatically rotate to the next key if one key exhausts credits or hits rate
+                                        limits (429/402).
                                     </p>
-                                    <button type="button" id="kst-test-api-btn" class="button" style="margin-top:6px; display:inline-block;">Test OpenRouter Connection</button>
-                                    <span id="kst-test-api-result" style="display:block; margin-top:6px; font-size:13px; font-weight:600;"></span>
+                                    <button type="button" id="kst-test-api-btn" class="button"
+                                        style="margin-top:6px; display:inline-block;">Test OpenRouter Connection</button>
+                                    <span id="kst-test-api-result"
+                                        style="display:block; margin-top:6px; font-size:13px; font-weight:600;"></span>
                                 </td>
                             </tr>
                             <tr>
                                 <th>Free Text Model</th>
                                 <td>
                                     <?php
-                                    $free_models   = $this->get_free_models_list();
+                                    $free_models = $this->get_free_models_list();
                                     $current_model = !empty($settings['or_model']) ? $settings['or_model'] : 'google/gemma-4-31b-it:free';
                                     $is_predefined = array_key_exists($current_model, $free_models);
                                     ?>
-                                    <select id="kst-or-model-select" class="regular-text" style="max-width:420px; display:block; margin-bottom:8px;">
+                                    <select id="kst-or-model-select" class="regular-text"
+                                        style="max-width:420px; display:block; margin-bottom:8px;">
                                         <?php foreach ($free_models as $slug => $label): ?>
                                             <option value="<?php echo esc_attr($slug); ?>" <?php selected($is_predefined && $current_model === $slug); ?>>
                                                 <?php echo esc_html($label); ?>
                                             </option>
                                         <?php endforeach; ?>
-                                        <option value="custom" <?php selected(!$is_predefined); ?>>Custom / Other Model Slug...</option>
+                                        <option value="custom" <?php selected(!$is_predefined); ?>>Custom / Other Model Slug...
+                                        </option>
                                     </select>
 
-                                    <div id="kst-custom-model-wrap" style="<?php echo $is_predefined ? 'display:none;' : 'display:block;'; ?> margin-bottom:8px;">
-                                        <input type="text" id="kst-or-model" name="or_model" value="<?php echo esc_attr($current_model); ?>" class="regular-text" placeholder="e.g. google/gemma-4-31b-it:free" />
-                                        <span class="description" style="display:block; font-size:12px; color:#64748b; margin-top:4px;">Enter any valid OpenRouter model slug.</span>
+                                    <div id="kst-custom-model-wrap"
+                                        style="<?php echo $is_predefined ? 'display:none;' : 'display:block;'; ?> margin-bottom:8px;">
+                                        <input type="text" id="kst-or-model" name="or_model"
+                                            value="<?php echo esc_attr($current_model); ?>" class="regular-text"
+                                            placeholder="e.g. google/gemma-4-31b-it:free" />
+                                        <span class="description"
+                                            style="display:block; font-size:12px; color:#64748b; margin-top:4px;">Enter any
+                                            valid OpenRouter model slug.</span>
                                     </div>
 
                                     <p class="description">
-                                        <strong>Smart Token Auto-Cascade:</strong> If this model reaches its rate/token limit after 4-5 posts, the plugin automatically rotates through the other free models (Gemma 4, Nemotron Lightning/Ultra, Dots3-Note, LiquidAI, etc.) so publishing never stops!
+                                        <strong>Smart Token Auto-Cascade:</strong> If this model reaches its rate/token limit
+                                        after 4-5 posts, the plugin automatically rotates through the other free models (Gemma
+                                        4, Nemotron Lightning/Ultra, Dots3-Note, LiquidAI, etc.) so publishing never stops!
                                     </p>
                                 </td>
                             </tr>
                             <tr>
                                 <th>Telegram Channel</th>
                                 <td>
-                                    <input type="text" name="tg_channel" value="<?php echo esc_attr($settings['tg_channel']); ?>" class="regular-text" />
+                                    <input type="text" name="tg_channel"
+                                        value="<?php echo esc_attr($settings['tg_channel']); ?>" class="regular-text" />
                                     <p class="description">Public channel without @ (e.g., <code>basherkella</code>)</p>
                                 </td>
                             </tr>
                             <tr>
                                 <th>Daily Post Limit (24h)</th>
                                 <td>
-                                    <input type="number" name="daily_limit" min="1" max="1000" value="<?php echo esc_attr($settings['daily_limit'] ?? 150); ?>" class="small-text" />
-                                    <p class="description">Maximum posts to publish in a 24-hour window (Default: <code>150</code>). Autopilot pauses automatically when this limit is reached.</p>
+                                    <input type="number" name="daily_limit" min="1" max="1000"
+                                        value="<?php echo esc_attr($settings['daily_limit'] ?? 150); ?>" class="small-text" />
+                                    <p class="description">Maximum posts to publish in a 24-hour window (Default:
+                                        <code>150</code>). Autopilot pauses automatically when this limit is reached.</p>
                                 </td>
                             </tr>
                             <tr>
                                 <th>Default Post Status</th>
                                 <td>
                                     <select name="post_status">
-                                        <option value="draft" <?php selected($settings['post_status'], 'draft'); ?>>Save as Draft (Review First)</option>
-                                        <option value="publish" <?php selected($settings['post_status'], 'publish'); ?>>Publish Immediately</option>
+                                        <option value="draft" <?php selected($settings['post_status'], 'draft'); ?>>Save as
+                                            Draft (Review First)</option>
+                                        <option value="publish" <?php selected($settings['post_status'], 'publish'); ?>>Publish
+                                            Immediately</option>
                                     </select>
                                 </td>
                             </tr>
@@ -1393,34 +1473,45 @@ class KSTNews_AI_AutoPilot {
                     </form>
                 </div>
 
-                <div style="background:#fff; padding:20px; border:1px solid #ccd0d4; border-radius:6px; flex:1; min-width:340px;">
+                <div
+                    style="background:#fff; padding:20px; border:1px solid #ccd0d4; border-radius:6px; flex:1; min-width:340px;">
                     <h2>2. Manual Trigger & State</h2>
-                    <p><strong>Last Processed Telegram ID:</strong> <code><?php echo esc_html($last_id ?: 'None yet'); ?></code></p>
-                    <p><strong>24-Hour Published Count:</strong> <code><?php echo esc_html($count_24h); ?> / <?php echo esc_html($limit_24h); ?> posts</code></p>
-                    <p><strong>Configured API Keys:</strong> <code><?php echo count($configured_keys); ?> active key(s) in pool</code></p>
+                    <p><strong>Last Processed Telegram ID:</strong> <code><?php echo esc_html($last_id ?: 'None yet'); ?></code>
+                    </p>
+                    <p><strong>24-Hour Published Count:</strong>
+                        <code><?php echo esc_html($count_24h); ?> / <?php echo esc_html($limit_24h); ?> posts</code></p>
+                    <p><strong>Configured API Keys:</strong>
+                        <code><?php echo count($configured_keys); ?> active key(s) in pool</code></p>
                     <p><strong>Standard Post Author:</strong> <code>ওয়েব ডেস্ক - প্রতিনিধি</code></p>
                     <p><strong>Last Automated Run:</strong>
                         <code><?php
-                            echo $last_cron ? esc_html(human_time_diff($last_cron, time()) . ' ago (' . date_i18n('Y-m-d H:i:s', $last_cron) . ')') : 'None recorded yet';
+                        echo $last_cron ? esc_html(human_time_diff($last_cron, time()) . ' ago (' . date_i18n('Y-m-d H:i:s', $last_cron) . ')') : 'None recorded yet';
                         ?></code>
                     </p>
                     <p><strong>Scheduler Status:</strong>
                         <code><?php
-                            $next = wp_next_scheduled('kstnews_ai_cron_hook');
-                            echo $next ? 'Active (Next WP-Cron check: ' . date_i18n('Y-m-d H:i:s', $next) . ')' : 'Manual Mode Only';
+                        $next = wp_next_scheduled('kstnews_ai_cron_hook');
+                        echo $next ? 'Active (Next WP-Cron check: ' . date_i18n('Y-m-d H:i:s', $next) . ')' : 'Manual Mode Only';
                         ?></code>
                     </p>
-                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; margin-top:14px;">
-                        <strong style="display:block; margin-bottom:4px; font-size:13px; color:#1e293b;">Guaranteed 10-Min Execution (External Webhook / Cron):</strong>
-                        <p style="margin:0 0 6px; font-size:12px; color:#64748b;">If LiteSpeed Cache prevents WordPress internal cron from triggering, set an external cron (cPanel Cron, Cron-Job.org, or UptimeRobot) every 10 minutes requesting this URL:</p>
-                        <input type="text" readonly id="kst-worker-url-input" value="<?php echo esc_url($worker_url); ?>" style="width:100%; font-family:monospace; font-size:12px; background:#fff;" />
+                    <div
+                        style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; margin-top:14px;">
+                        <strong style="display:block; margin-bottom:4px; font-size:13px; color:#1e293b;">Guaranteed 10-Min
+                            Execution (External Webhook / Cron):</strong>
+                        <p style="margin:0 0 6px; font-size:12px; color:#64748b;">If LiteSpeed Cache prevents WordPress internal
+                            cron from triggering, set an external cron (cPanel Cron, Cron-Job.org, or UptimeRobot) every 10
+                            minutes requesting this URL:</p>
+                        <input type="text" readonly id="kst-worker-url-input" value="<?php echo esc_url($worker_url); ?>"
+                            style="width:100%; font-family:monospace; font-size:12px; background:#fff;" />
                         <p style="margin:6px 0 0; font-size:11px; color:#64748b;">Schedule: Every 10 minutes.</p>
                     </div>
                     <div style="margin-top:20px; display:flex; gap:12px;">
-                        <button type="button" id="kst-open-modal-btn" class="button button-secondary button-hero">Fetch & Publish Now</button>
+                        <button type="button" id="kst-open-modal-btn" class="button button-secondary button-hero">Fetch &
+                            Publish Now</button>
                         <form method="post" style="display:inline;">
                             <?php wp_nonce_field('kst_ai_nonce'); ?>
-                            <button type="submit" id="kst-reset-state-btn" name="kst_reset_state" class="button">Reset State</button>
+                            <button type="submit" id="kst-reset-state-btn" name="kst_reset_state" class="button">Reset
+                                State</button>
                         </form>
                     </div>
                 </div>
@@ -1439,348 +1530,362 @@ class KSTNews_AI_AutoPilot {
                     </thead>
                     <tbody>
                         <?php if (empty($logs)): ?>
-                            <tr><td colspan="4">No activity recorded yet. Click "Fetch & Publish Now" above to test.</td></tr>
-                        <?php else: foreach ($logs as $row): ?>
                             <tr>
-                                <td><?php echo esc_html($row['time']); ?></td>
-                                <td><code>#<?php echo esc_html($row['msg_id']); ?></code></td>
-                                <td><strong><?php echo esc_html($row['status']); ?></strong></td>
-                                <td><?php echo wp_kses_post($row['details']); ?></td>
+                                <td colspan="4">No activity recorded yet. Click "Fetch & Publish Now" above to test.</td>
                             </tr>
-                        <?php endforeach; endif; ?>
+                        <?php else:
+                            foreach ($logs as $row): ?>
+                                <tr>
+                                    <td><?php echo esc_html($row['time']); ?></td>
+                                    <td><code>#<?php echo esc_html($row['msg_id']); ?></code></td>
+                                    <td><strong><?php echo esc_html($row['status']); ?></strong></td>
+                                    <td><?php echo wp_kses_post($row['details']); ?></td>
+                                </tr>
+                            <?php endforeach; endif; ?>
                     </tbody>
                 </table>
             </div>
         </div>
 
-        <div id="kst-modal" style="display:none; position:fixed; z-index:999999; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.7); backdrop-filter:blur(3px); align-items:center; justify-content:center;">
-            <div style="background:#fff; border-radius:12px; width:520px; max-width:92%; padding:32px 36px; box-shadow:0 25px 50px -12px rgba(0,0,0,0.35); text-align:center;">
-                <h3 id="kst-modal-title" style="margin:0 0 12px; font-size:22px; font-weight:700; color:#0f172a;">Processing News Article</h3>
+        <div id="kst-modal"
+            style="display:none; position:fixed; z-index:999999; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.7); backdrop-filter:blur(3px); align-items:center; justify-content:center;">
+            <div
+                style="background:#fff; border-radius:12px; width:520px; max-width:92%; padding:32px 36px; box-shadow:0 25px 50px -12px rgba(0,0,0,0.35); text-align:center;">
+                <h3 id="kst-modal-title" style="margin:0 0 12px; font-size:22px; font-weight:700; color:#0f172a;">Processing
+                    News Article</h3>
 
-                <div style="display:flex; justify-content:space-between; align-items:center; font-size:14px; font-weight:600; color:#475569; margin-bottom:8px;">
+                <div
+                    style="display:flex; justify-content:space-between; align-items:center; font-size:14px; font-weight:600; color:#475569; margin-bottom:8px;">
                     <span id="kst-modal-pct">0%</span>
                     <span id="kst-modal-timer" style="color:#0284c7;">Estimated time remaining: 18s</span>
                 </div>
 
-                <div style="width:100%; background:#e2e8f0; height:12px; border-radius:6px; overflow:hidden; margin-bottom:18px;">
-                    <div id="kst-modal-bar" style="width:0%; height:100%; background:linear-gradient(90deg, #3b82f6, #06b6d4); transition:width 0.3s ease, background-color 0.3s ease;"></div>
+                <div
+                    style="width:100%; background:#e2e8f0; height:12px; border-radius:6px; overflow:hidden; margin-bottom:18px;">
+                    <div id="kst-modal-bar"
+                        style="width:0%; height:100%; background:linear-gradient(90deg, #3b82f6, #06b6d4); transition:width 0.3s ease, background-color 0.3s ease;">
+                    </div>
                 </div>
 
                 <p id="kst-modal-desc" style="color:#64748b; font-size:14px; min-height:22px; margin:0 0 24px;">
                     Connecting to Telegram feed...
                 </p>
 
-                <div id="kst-modal-result" style="display:none; margin-bottom:24px; text-align:left; background:#f8fafc; border:1px solid #e2e8f0; padding:14px 18px; border-radius:8px; font-size:14px; color:#1e293b;"></div>
+                <div id="kst-modal-result"
+                    style="display:none; margin-bottom:24px; text-align:left; background:#f8fafc; border:1px solid #e2e8f0; padding:14px 18px; border-radius:8px; font-size:14px; color:#1e293b;">
+                </div>
 
                 <div style="display:flex; gap:12px; justify-content:center;">
-                    <button type="button" id="kst-modal-cancel" class="button button-secondary" style="padding:4px 20px; font-size:14px; border-color:#cbd5e1; color:#475569;">Cancel</button>
-                    <button type="button" id="kst-modal-close" class="button button-primary" style="display:none; padding:4px 24px; font-size:14px;">Done & Refresh Log</button>
+                    <button type="button" id="kst-modal-cancel" class="button button-secondary"
+                        style="padding:4px 20px; font-size:14px; border-color:#cbd5e1; color:#475569;">Cancel</button>
+                    <button type="button" id="kst-modal-close" class="button button-primary"
+                        style="display:none; padding:4px 24px; font-size:14px;">Done & Refresh Log</button>
                 </div>
             </div>
         </div>
 
         <script>
-        (function() {
-            const ajaxNonce = '<?php echo esc_js($ajax_nonce); ?>';
+            (function () {
+                const ajaxNonce = '<?php echo esc_js($ajax_nonce); ?>';
 
-            const workerInput = document.getElementById('kst-worker-url-input');
-            if (workerInput) {
-                workerInput.addEventListener('click', function() { this.select(); });
-            }
-            const resetBtn = document.getElementById('kst-reset-state-btn');
-            if (resetBtn) {
-                resetBtn.addEventListener('click', function(e) {
-                    if (!confirm('Reset state and clear logs?')) { e.preventDefault(); }
-                });
-            }
-            const modalClose = document.getElementById('kst-modal-close');
-            if (modalClose) {
-                modalClose.addEventListener('click', function() { location.reload(); });
-            }
-
-            function parseSafeJson(rawText) {
-                try {
-                    return JSON.parse(rawText);
-                } catch (e) {
-                    const firstBrace = rawText.indexOf('{');
-                    const lastBrace = rawText.lastIndexOf('}');
-                    if (firstBrace !== -1 && lastBrace > firstBrace) {
-                        return JSON.parse(rawText.substring(firstBrace, lastBrace + 1));
-                    }
-                    throw new Error('Server returned invalid response: ' + rawText.replace(/<[^>]*>?/gm, '').trim().substring(0, 140));
+                const workerInput = document.getElementById('kst-worker-url-input');
+                if (workerInput) {
+                    workerInput.addEventListener('click', function () { this.select(); });
                 }
-            }
+                const resetBtn = document.getElementById('kst-reset-state-btn');
+                if (resetBtn) {
+                    resetBtn.addEventListener('click', function (e) {
+                        if (!confirm('Reset state and clear logs?')) { e.preventDefault(); }
+                    });
+                }
+                const modalClose = document.getElementById('kst-modal-close');
+                if (modalClose) {
+                    modalClose.addEventListener('click', function () { location.reload(); });
+                }
 
-            const modelSelect = document.getElementById('kst-or-model-select');
-            const modelWrap   = document.getElementById('kst-custom-model-wrap');
-            const modelInput  = document.getElementById('kst-or-model');
-
-            if (modelSelect && modelInput) {
-                modelSelect.addEventListener('change', function() {
-                    if (this.value === 'custom') {
-                        if (modelWrap) modelWrap.style.display = 'block';
-                        modelInput.focus();
-                    } else {
-                        if (modelWrap) modelWrap.style.display = 'none';
-                        modelInput.value = this.value;
+                function parseSafeJson(rawText) {
+                    try {
+                        return JSON.parse(rawText);
+                    } catch (e) {
+                        const firstBrace = rawText.indexOf('{');
+                        const lastBrace = rawText.lastIndexOf('}');
+                        if (firstBrace !== -1 && lastBrace > firstBrace) {
+                            return JSON.parse(rawText.substring(firstBrace, lastBrace + 1));
+                        }
+                        throw new Error('Server returned invalid response: ' + rawText.replace(/<[^>]*>?/gm, '').trim().substring(0, 140));
                     }
-                });
-            }
+                }
 
-            // Multi-Key Show/Hide toggle and row deletion
-            document.addEventListener('click', function(e) {
-                if (e.target && e.target.classList.contains('kst-toggle-visibility-btn')) {
-                    const row = e.target.closest('.kst-key-row');
-                    if (row) {
-                        const input = row.querySelector('.kst-api-key-input');
-                        if (input) {
-                            if (input.type === 'password') {
-                                input.type = 'text';
-                                e.target.innerText = 'Hide';
-                                e.target.setAttribute('aria-label', 'Hide API key');
-                            } else {
-                                input.type = 'password';
-                                e.target.innerText = 'Show';
-                                e.target.setAttribute('aria-label', 'Show API key');
+                const modelSelect = document.getElementById('kst-or-model-select');
+                const modelWrap = document.getElementById('kst-custom-model-wrap');
+                const modelInput = document.getElementById('kst-or-model');
+
+                if (modelSelect && modelInput) {
+                    modelSelect.addEventListener('change', function () {
+                        if (this.value === 'custom') {
+                            if (modelWrap) modelWrap.style.display = 'block';
+                            modelInput.focus();
+                        } else {
+                            if (modelWrap) modelWrap.style.display = 'none';
+                            modelInput.value = this.value;
+                        }
+                    });
+                }
+
+                // Multi-Key Show/Hide toggle and row deletion
+                document.addEventListener('click', function (e) {
+                    if (e.target && e.target.classList.contains('kst-toggle-visibility-btn')) {
+                        const row = e.target.closest('.kst-key-row');
+                        if (row) {
+                            const input = row.querySelector('.kst-api-key-input');
+                            if (input) {
+                                if (input.type === 'password') {
+                                    input.type = 'text';
+                                    e.target.innerText = 'Hide';
+                                    e.target.setAttribute('aria-label', 'Hide API key');
+                                } else {
+                                    input.type = 'password';
+                                    e.target.innerText = 'Show';
+                                    e.target.setAttribute('aria-label', 'Show API key');
+                                }
                             }
                         }
                     }
-                }
 
-                if (e.target && e.target.classList.contains('kst-remove-key-btn')) {
-                    const row = e.target.closest('.kst-key-row');
-                    const container = document.getElementById('kst-keys-container');
-                    if (row && container) {
-                        row.remove();
-                        const rows = container.querySelectorAll('.kst-key-row');
-                        if (rows.length === 1) {
-                            const rem = rows[0].querySelector('.kst-remove-key-btn');
-                            if (rem) rem.style.display = 'none';
+                    if (e.target && e.target.classList.contains('kst-remove-key-btn')) {
+                        const row = e.target.closest('.kst-key-row');
+                        const container = document.getElementById('kst-keys-container');
+                        if (row && container) {
+                            row.remove();
+                            const rows = container.querySelectorAll('.kst-key-row');
+                            if (rows.length === 1) {
+                                const rem = rows[0].querySelector('.kst-remove-key-btn');
+                                if (rem) rem.style.display = 'none';
+                            }
                         }
                     }
+                });
+
+                const addKeyBtn = document.getElementById('kst-add-key-btn');
+                if (addKeyBtn) {
+                    addKeyBtn.addEventListener('click', function () {
+                        const container = document.getElementById('kst-keys-container');
+                        if (!container) return;
+
+                        const newRow = document.createElement('div');
+                        newRow.className = 'kst-key-row';
+                        newRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
+
+                        const input = document.createElement('input');
+                        input.type = 'password';
+                        input.name = 'or_api_keys[]';
+                        input.value = '';
+                        input.className = 'regular-text kst-api-key-input';
+                        input.style.cssText = 'flex:1; max-width:420px; font-family:monospace;';
+                        input.placeholder = 'sk-or-v1-...';
+                        input.autocomplete = 'off';
+
+                        const togBtn = document.createElement('button');
+                        togBtn.type = 'button';
+                        togBtn.className = 'button kst-toggle-visibility-btn';
+                        togBtn.setAttribute('aria-label', 'Show API key');
+                        togBtn.innerText = 'Show';
+
+                        const remBtn = document.createElement('button');
+                        remBtn.type = 'button';
+                        remBtn.className = 'button kst-remove-key-btn';
+                        remBtn.title = 'Remove this key';
+                        remBtn.style.color = '#ef4444';
+                        remBtn.setAttribute('aria-label', 'Remove API key');
+                        remBtn.innerHTML = '&times;';
+
+                        newRow.appendChild(input);
+                        newRow.appendChild(togBtn);
+                        newRow.appendChild(remBtn);
+
+                        container.appendChild(newRow);
+
+                        const rows = container.querySelectorAll('.kst-key-row');
+                        rows.forEach(function (r) {
+                            const rem = r.querySelector('.kst-remove-key-btn');
+                            if (rem) rem.style.display = 'inline-block';
+                        });
+
+                        input.focus();
+                    });
                 }
-            });
 
-            const addKeyBtn = document.getElementById('kst-add-key-btn');
-            if (addKeyBtn) {
-                addKeyBtn.addEventListener('click', function() {
-                    const container = document.getElementById('kst-keys-container');
-                    if (!container) return;
+                const testBtn = document.getElementById('kst-test-api-btn');
+                const testRes = document.getElementById('kst-test-api-result');
+                testBtn.addEventListener('click', function () {
+                    testBtn.disabled = true;
+                    testBtn.innerText = 'Testing OpenRouter Pool...';
+                    testRes.innerText = '';
 
-                    const newRow = document.createElement('div');
-                    newRow.className = 'kst-key-row';
-                    newRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
+                    const formData = new FormData();
+                    formData.append('action', 'kst_test_api_ajax');
+                    formData.append('security', ajaxNonce);
+                    formData.append('or_model', document.getElementById('kst-or-model').value);
 
-                    const input = document.createElement('input');
-                    input.type = 'password';
-                    input.name = 'or_api_keys[]';
-                    input.value = '';
-                    input.className = 'regular-text kst-api-key-input';
-                    input.style.cssText = 'flex:1; max-width:420px; font-family:monospace;';
-                    input.placeholder = 'sk-or-v1-...';
-                    input.autocomplete = 'off';
-
-                    const togBtn = document.createElement('button');
-                    togBtn.type = 'button';
-                    togBtn.className = 'button kst-toggle-visibility-btn';
-                    togBtn.setAttribute('aria-label', 'Show API key');
-                    togBtn.innerText = 'Show';
-
-                    const remBtn = document.createElement('button');
-                    remBtn.type = 'button';
-                    remBtn.className = 'button kst-remove-key-btn';
-                    remBtn.title = 'Remove this key';
-                    remBtn.style.color = '#ef4444';
-                    remBtn.setAttribute('aria-label', 'Remove API key');
-                    remBtn.innerHTML = '&times;';
-
-                    newRow.appendChild(input);
-                    newRow.appendChild(togBtn);
-                    newRow.appendChild(remBtn);
-
-                    container.appendChild(newRow);
-
-                    const rows = container.querySelectorAll('.kst-key-row');
-                    rows.forEach(function(r) {
-                        const rem = r.querySelector('.kst-remove-key-btn');
-                        if (rem) rem.style.display = 'inline-block';
+                    const keyInputs = document.querySelectorAll('.kst-api-key-input');
+                    let foundKeys = false;
+                    keyInputs.forEach(function (inp) {
+                        if (inp.value.trim() !== '') {
+                            formData.append('or_api_keys[]', inp.value.trim());
+                            foundKeys = true;
+                        }
                     });
 
-                    input.focus();
-                });
-            }
-
-            const testBtn = document.getElementById('kst-test-api-btn');
-            const testRes = document.getElementById('kst-test-api-result');
-            testBtn.addEventListener('click', function() {
-                testBtn.disabled = true;
-                testBtn.innerText = 'Testing OpenRouter Pool...';
-                testRes.innerText = '';
-
-                const formData = new FormData();
-                formData.append('action', 'kst_test_api_ajax');
-                formData.append('security', ajaxNonce);
-                formData.append('or_model', document.getElementById('kst-or-model').value);
-
-                const keyInputs = document.querySelectorAll('.kst-api-key-input');
-                let foundKeys = false;
-                keyInputs.forEach(function(inp) {
-                    if (inp.value.trim() !== '') {
-                        formData.append('or_api_keys[]', inp.value.trim());
-                        foundKeys = true;
-                    }
+                    fetch(ajaxurl, { method: 'POST', body: formData })
+                        .then(r => r.text())
+                        .then(raw => {
+                            const data = parseSafeJson(raw);
+                            testBtn.disabled = false;
+                            testBtn.innerText = 'Test OpenRouter Connection';
+                            if (data.success) {
+                                testRes.style.color = '#15803d';
+                                testRes.innerHTML = data.data.message;
+                            } else {
+                                testRes.style.color = '#b91c1c';
+                                testRes.innerHTML = (data.data && data.data.message ? data.data.message : 'Test failed');
+                            }
+                        })
+                        .catch(err => {
+                            testBtn.disabled = false;
+                            testBtn.innerText = 'Test OpenRouter Connection';
+                            testRes.style.color = '#b91c1c';
+                            testRes.innerHTML = err.message;
+                        });
                 });
 
-                fetch(ajaxurl, { method: 'POST', body: formData })
-                .then(r => r.text())
-                .then(raw => {
-                    const data = parseSafeJson(raw);
-                    testBtn.disabled = false;
-                    testBtn.innerText = 'Test OpenRouter Connection';
-                    if (data.success) {
-                        testRes.style.color = '#15803d';
-                        testRes.innerHTML = data.data.message;
-                    } else {
-                        testRes.style.color = '#b91c1c';
-                        testRes.innerHTML = (data.data && data.data.message ? data.data.message : 'Test failed');
-                    }
-                })
-                .catch(err => {
-                    testBtn.disabled = false;
-                    testBtn.innerText = 'Test OpenRouter Connection';
-                    testRes.style.color = '#b91c1c';
-                    testRes.innerHTML = err.message;
-                });
-            });
+                let abortController = null;
+                let progressInterval = null;
+                let currentPct = 0;
+                let secondsRemaining = 18;
 
-            let abortController = null;
-            let progressInterval = null;
-            let currentPct = 0;
-            let secondsRemaining = 18;
+                const modal = document.getElementById('kst-modal');
+                const bar = document.getElementById('kst-modal-bar');
+                const pctLabel = document.getElementById('kst-modal-pct');
+                const timerLabel = document.getElementById('kst-modal-timer');
+                const desc = document.getElementById('kst-modal-desc');
+                const resultBox = document.getElementById('kst-modal-result');
+                const cancelBtn = document.getElementById('kst-modal-cancel');
+                const closeBtn = document.getElementById('kst-modal-close');
+                const title = document.getElementById('kst-modal-title');
 
-            const modal = document.getElementById('kst-modal');
-            const bar = document.getElementById('kst-modal-bar');
-            const pctLabel = document.getElementById('kst-modal-pct');
-            const timerLabel = document.getElementById('kst-modal-timer');
-            const desc = document.getElementById('kst-modal-desc');
-            const resultBox = document.getElementById('kst-modal-result');
-            const cancelBtn = document.getElementById('kst-modal-cancel');
-            const closeBtn = document.getElementById('kst-modal-close');
-            const title = document.getElementById('kst-modal-title');
+                document.getElementById('kst-open-modal-btn').addEventListener('click', function () {
+                    modal.style.display = 'flex';
+                    currentPct = 0;
+                    secondsRemaining = 18;
+                    bar.style.width = '0%';
+                    bar.style.background = 'linear-gradient(90deg, #3b82f6, #06b6d4)';
+                    pctLabel.innerText = '0%';
+                    timerLabel.innerText = 'Estimated time remaining: 18s';
+                    timerLabel.style.display = 'inline';
+                    desc.innerText = 'Scraping Telegram channel post & media...';
+                    resultBox.style.display = 'none';
+                    cancelBtn.style.display = 'inline-block';
+                    cancelBtn.disabled = false;
+                    cancelBtn.innerText = 'Cancel';
+                    closeBtn.style.display = 'none';
+                    title.innerText = 'AutoPilot In Progress';
 
-            document.getElementById('kst-open-modal-btn').addEventListener('click', function() {
-                modal.style.display = 'flex';
-                currentPct = 0;
-                secondsRemaining = 18;
-                bar.style.width = '0%';
-                bar.style.background = 'linear-gradient(90deg, #3b82f6, #06b6d4)';
-                pctLabel.innerText = '0%';
-                timerLabel.innerText = 'Estimated time remaining: 18s';
-                timerLabel.style.display = 'inline';
-                desc.innerText = 'Scraping Telegram channel post & media...';
-                resultBox.style.display = 'none';
-                cancelBtn.style.display = 'inline-block';
-                cancelBtn.disabled = false;
-                cancelBtn.innerText = 'Cancel';
-                closeBtn.style.display = 'none';
-                title.innerText = 'AutoPilot In Progress';
+                    abortController = new AbortController();
 
-                abortController = new AbortController();
-
-                progressInterval = setInterval(() => {
-                    if (secondsRemaining > 1) {
-                        secondsRemaining--;
-                        timerLabel.innerText = 'Estimated time remaining: ' + secondsRemaining + 's';
-                    } else {
-                        timerLabel.innerText = 'Finalizing WordPress post...';
-                    }
-
-                    if (currentPct < 90) {
-                        currentPct += (currentPct < 40) ? 10 : (currentPct < 75 ? 6 : 3);
-                        if (currentPct > 90) currentPct = 90;
-                        bar.style.width = currentPct + '%';
-                        pctLabel.innerText = currentPct + '%';
-
-                        if (currentPct > 20 && currentPct <= 55) {
-                            desc.innerText = 'Rewriting Bengali article with OpenRouter AI...';
-                        } else if (currentPct > 55 && currentPct <= 80) {
-                            desc.innerText = 'Downloading Telegram media & resizing to 1200x630...';
-                        } else if (currentPct > 80) {
-                            desc.innerText = 'Saving post & attaching Featured Thumbnail...';
+                    progressInterval = setInterval(() => {
+                        if (secondsRemaining > 1) {
+                            secondsRemaining--;
+                            timerLabel.innerText = 'Estimated time remaining: ' + secondsRemaining + 's';
+                        } else {
+                            timerLabel.innerText = 'Finalizing WordPress post...';
                         }
-                    }
-                }, 1000);
 
-                const formData = new FormData();
-                formData.append('action', 'kst_run_pipeline_ajax');
-                formData.append('security', ajaxNonce);
+                        if (currentPct < 90) {
+                            currentPct += (currentPct < 40) ? 10 : (currentPct < 75 ? 6 : 3);
+                            if (currentPct > 90) currentPct = 90;
+                            bar.style.width = currentPct + '%';
+                            pctLabel.innerText = currentPct + '%';
 
-                fetch(ajaxurl, {
-                    method: 'POST',
-                    body: formData,
-                    signal: abortController.signal
-                })
-                .then(res => res.text())
-                .then(raw => {
-                    const data = parseSafeJson(raw);
-                    clearInterval(progressInterval);
-                    timerLabel.style.display = 'none';
-                    cancelBtn.style.display = 'none';
-
-                    if (data.success && data.data.status === 'success') {
-                        currentPct = 100;
-                        bar.style.width = '100%';
-                        pctLabel.innerText = '100%';
-                        bar.style.background = '#10b981';
-                        title.innerText = 'Article Published Successfully!';
-                        desc.innerText = data.data.message;
-
-                        if (data.data.published && data.data.published.length > 0) {
-                            const p = data.data.published[0];
-                            resultBox.innerHTML = '<strong>Headline:</strong> ' + p.title + '<br/><a href="' + p.link + '" target="_blank" style="display:inline-block; margin-top:8px; color:#2563eb; font-weight:600;">View Published Draft &rarr;</a>';
-                            resultBox.style.display = 'block';
+                            if (currentPct > 20 && currentPct <= 55) {
+                                desc.innerText = 'Rewriting Bengali article with OpenRouter AI...';
+                            } else if (currentPct > 55 && currentPct <= 80) {
+                                desc.innerText = 'Downloading Telegram media & resizing to 1200x630...';
+                            } else if (currentPct > 80) {
+                                desc.innerText = 'Saving post & attaching Featured Thumbnail...';
+                            }
                         }
-                    } else if (data.success && data.data.status === 'info') {
-                        currentPct = 100;
-                        bar.style.width = '100%';
-                        pctLabel.innerText = '100%';
-                        bar.style.background = '#3b82f6';
-                        title.innerText = 'All Caught Up!';
-                        desc.innerText = data.data.message;
-                    } else {
-                        bar.style.background = '#ef4444';
-                        title.innerText = 'Pipeline Stopped';
-                        const msg = (data.data && data.data.message) ? data.data.message : 'Unknown response from server.';
-                        desc.innerText = msg;
-                    }
-                    closeBtn.style.display = 'inline-block';
-                })
-                .catch(err => {
-                    clearInterval(progressInterval);
-                    timerLabel.style.display = 'none';
-                    cancelBtn.style.display = 'none';
-                    closeBtn.style.display = 'inline-block';
+                    }, 1000);
 
-                    if (err.name === 'AbortError') {
-                        bar.style.background = '#94a3b8';
-                        title.innerText = 'Execution Canceled';
-                        desc.innerText = 'Operation was stopped by user.';
-                    } else {
-                        bar.style.background = '#ef4444';
-                        title.innerText = 'Error';
-                        desc.innerText = err.message;
+                    const formData = new FormData();
+                    formData.append('action', 'kst_run_pipeline_ajax');
+                    formData.append('security', ajaxNonce);
+
+                    fetch(ajaxurl, {
+                        method: 'POST',
+                        body: formData,
+                        signal: abortController.signal
+                    })
+                        .then(res => res.text())
+                        .then(raw => {
+                            const data = parseSafeJson(raw);
+                            clearInterval(progressInterval);
+                            timerLabel.style.display = 'none';
+                            cancelBtn.style.display = 'none';
+
+                            if (data.success && data.data.status === 'success') {
+                                currentPct = 100;
+                                bar.style.width = '100%';
+                                pctLabel.innerText = '100%';
+                                bar.style.background = '#10b981';
+                                title.innerText = 'Article Published Successfully!';
+                                desc.innerText = data.data.message;
+
+                                if (data.data.published && data.data.published.length > 0) {
+                                    const p = data.data.published[0];
+                                    resultBox.innerHTML = '<strong>Headline:</strong> ' + p.title + '<br/><a href="' + p.link + '" target="_blank" style="display:inline-block; margin-top:8px; color:#2563eb; font-weight:600;">View Published Draft &rarr;</a>';
+                                    resultBox.style.display = 'block';
+                                }
+                            } else if (data.success && data.data.status === 'info') {
+                                currentPct = 100;
+                                bar.style.width = '100%';
+                                pctLabel.innerText = '100%';
+                                bar.style.background = '#3b82f6';
+                                title.innerText = 'All Caught Up!';
+                                desc.innerText = data.data.message;
+                            } else {
+                                bar.style.background = '#ef4444';
+                                title.innerText = 'Pipeline Stopped';
+                                const msg = (data.data && data.data.message) ? data.data.message : 'Unknown response from server.';
+                                desc.innerText = msg;
+                            }
+                            closeBtn.style.display = 'inline-block';
+                        })
+                        .catch(err => {
+                            clearInterval(progressInterval);
+                            timerLabel.style.display = 'none';
+                            cancelBtn.style.display = 'none';
+                            closeBtn.style.display = 'inline-block';
+
+                            if (err.name === 'AbortError') {
+                                bar.style.background = '#94a3b8';
+                                title.innerText = 'Execution Canceled';
+                                desc.innerText = 'Operation was stopped by user.';
+                            } else {
+                                bar.style.background = '#ef4444';
+                                title.innerText = 'Error';
+                                desc.innerText = err.message;
+                            }
+                        });
+                });
+
+                cancelBtn.addEventListener('click', function () {
+                    if (abortController) {
+                        abortController.abort();
+                        cancelBtn.disabled = true;
+                        cancelBtn.innerText = 'Canceling...';
                     }
                 });
-            });
-
-            cancelBtn.addEventListener('click', function() {
-                if (abortController) {
-                    abortController.abort();
-                    cancelBtn.disabled = true;
-                    cancelBtn.innerText = 'Canceling...';
-                }
-            });
-        })();
+            })();
         </script>
         <?php
     }
