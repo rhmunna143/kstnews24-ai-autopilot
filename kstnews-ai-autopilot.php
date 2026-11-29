@@ -119,16 +119,16 @@ class KSTNews_AI_AutoPilot
     {
         return [
             'google/gemma-4-31b-it:free' => 'Google: Gemma 4 31B (Free - Recommended)',
-            'google/gemma-4-26b-a4b-it:free' => 'Google: Gemma 4 26B A4B (Free)',
+            'google/gemma-4-26b-a4b-it:free' => 'Google: Gemma 4 26B A4B (Free - High Quality)',
             'nvidia/nemotron-3.5-lightning:free' => 'NVIDIA: Nemotron 3.5 Lightning (Free - Fast)',
-            'nvidia/nemotron-3-ultra-550b-a55b:free' => 'NVIDIA: Nemotron 3 Ultra 550B (Free)',
-            'nvidia/nemotron-3.5-super-vl:free' => 'NVIDIA: Nemotron 3.5 Super VL (Free)',
-            'dots-studio/dots-3-note-preview:free' => 'Dots Studio: Dots3-Note Preview (Free)',
-            'liquid/lfm-2.5-2.6b:free' => 'LiquidAI: LFM 2.5-2.6B (Free)',
-            'liquid/lfm-3-1.7b:free' => 'LiquidAI: LFM 3-1.7B (Free)',
-            'thinkingmachines/inkling-2-small:free' => 'Thinking Machines: Inkling 2 Small (Free)',
-            'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' => 'NVIDIA: Nemotron 3 Nano Omni (Free)',
+            'nvidia/nemotron-3-ultra-550b-a55b:free' => 'NVIDIA: Nemotron 3 Ultra 550B (Free - Powerful)',
             'openrouter/free' => 'OpenRouter: Free Auto-Router (Free)',
+            'nvidia/nemotron-3.5-super-vl:free' => 'NVIDIA: Nemotron 3.5 Super VL (Free)',
+            'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' => 'NVIDIA: Nemotron 3 Nano Omni (Free)',
+            'thinkingmachines/inkling-2-small:free' => 'Thinking Machines: Inkling 2 Small (Free)',
+            'dots-studio/dots-3-note-preview:free' => 'Dots Studio: Dots3-Note Preview (Free - Experimental)',
+            'liquid/lfm-2.5-2.6b:free' => 'LiquidAI: LFM 2.5-2.6B (Free - Experimental)',
+            'liquid/lfm-3-1.7b:free' => 'LiquidAI: LFM 3-1.7B (Free - Experimental)',
         ];
     }
 
@@ -733,28 +733,160 @@ class KSTNews_AI_AutoPilot
         ];
     }
 
-    private function has_excessive_latin_text(string $text, int $max_allowed_latin = 4): bool
+    private function detect_foreign_scripts(string $text): ?string
     {
-        // Strip HTML tags and entities
+        // 1. Devanagari (Hindi, Sanskrit, Marathi) - excluding Bengali/Devanagari shared Danda U+0964 & U+0965
+        if (preg_match('/[\x{0900}-\x{0963}\x{0966}-\x{097F}]/u', $text, $m)) {
+            return "Devanagari/Hindi script detected ('{$m[0]}'). Pure Bengali required.";
+        }
+        // 2. CJK & Japanese Kana (Kanji, Hanzi, Hiragana, Katakana)
+        if (preg_match('/[\x{4E00}-\x{9FFF}\x{3400}-\x{4DBF}\x{3040}-\x{30FF}\x{31F0}-\x{31FF}\x{FF00}-\x{FFEF}]/u', $text, $m)) {
+            return "Japanese/Chinese script detected ('{$m[0]}'). Pure Bengali required.";
+        }
+        // 3. Cyrillic (Russian, Ukrainian, etc.)
+        if (preg_match('/[\x{0400}-\x{04FF}\x{0500}-\x{052F}]/u', $text, $m)) {
+            return "Cyrillic/Russian script detected ('{$m[0]}'). Pure Bengali required.";
+        }
+        // 4. Arabic / Persian / Urdu
+        if (preg_match('/[\x{0600}-\x{06FF}\x{0750}-\x{077F}]/u', $text, $m)) {
+            return "Arabic/Urdu script detected ('{$m[0]}'). Pure Bengali required.";
+        }
+        // 5. Other non-Bengali Asian/Indic scripts (Thai, Hangul, Greek, Tamil, Telugu, Gujarati, Gurmukhi, Kannada, Malayalam, Odia, Burmese)
+        if (preg_match('/[\x{0E00}-\x{0E7F}\x{AC00}-\x{D7AF}\x{1100}-\x{11FF}\x{0370}-\x{03FF}\x{0A00}-\x{0D7F}\x{1000}-\x{109F}]/u', $text, $m)) {
+            return "Unsupported foreign script detected ('{$m[0]}'). Pure Bengali required.";
+        }
+        return null;
+    }
+
+    private function detect_unauthorized_latin_words(string $text, int $max_allowed = 0): ?string
+    {
         $clean = wp_strip_all_tags(html_entity_decode($text, ENT_QUOTES, 'UTF-8'));
-        // Strip URLs
         $clean = preg_replace('/https?:\/\/\S+/i', '', $clean);
 
-        // Strip allowed brand names and common institutional Bangladeshi news abbreviations
+        // Allowed brand names and common institutional Bangladeshi news abbreviations
         $allowed_terms = [
             'kstnews24', 'kstnews',
             'dohs', 'igp', 'db', 'sb', 'rab', 'bnp', 'al', 'buet', 'du', 'ru',
             'acc', 'bgb', 'un', 'usa', 'uk', 'eu', 'fifa', 'icc', 'covid',
+            'id', 'nid', 'ssc', 'hsc', 'gdp', 'nato',
         ];
         $clean = preg_replace('/\b(' . implode('|', $allowed_terms) . ')\b/i', '', $clean);
 
-        preg_match_all('/[a-zA-Z]/', $clean, $latin_matches);
-        $latin_count = count($latin_matches[0] ?? []);
-
-        return ($latin_count > $max_allowed_latin);
+        preg_match_all('/\b[a-zA-Z]{2,}\b/', $clean, $matches);
+        $words = $matches[0] ?? [];
+        if (count($words) > $max_allowed) {
+            $sample = implode(', ', array_slice($words, 0, 4));
+            return "Unauthorized English/Latin words found ({$sample}). Pure Bangla required.";
+        }
+        return null;
     }
 
-    private function validate_news_quality(array $news): ?string
+    private function detect_repetition_loops(string $text): ?string
+    {
+        $clean = wp_strip_all_tags(html_entity_decode($text, ENT_QUOTES, 'UTF-8'));
+        $clean = preg_replace('/https?:\/\/\S+/i', '', $clean);
+
+        // Split into tokens/words
+        $raw_words = preg_split('/[\s,\.\!\?\"\'\<\>\:\;\(\)\[\]\{\}‘’।—–-]+/u', $clean, -1, PREG_SPLIT_NO_EMPTY);
+        if (empty($raw_words)) {
+            return null;
+        }
+
+        // Check 1: Consecutive identical word loops (>= 4 times)
+        $repeat_count = 1;
+        $prev_word = '';
+        foreach ($raw_words as $w) {
+            if ($w === $prev_word && mb_strlen($w) >= 1) {
+                $repeat_count++;
+                if ($repeat_count >= 4) {
+                    return "Repetition loop detected: word '{$w}' repeated {$repeat_count} times consecutively.";
+                }
+            } else {
+                $prev_word = $w;
+                $repeat_count = 1;
+            }
+        }
+
+        // Check 2: Consecutive repeating n-grams (phrases of length 2, 3, or 4)
+        $n = count($raw_words);
+        for ($k = 2; $k <= 4; $k++) {
+            for ($i = 0; $i <= $n - ($k * 3); $i++) {
+                $p1 = array_slice($raw_words, $i, $k);
+                $p2 = array_slice($raw_words, $i + $k, $k);
+                $p3 = array_slice($raw_words, $i + (2 * $k), $k);
+                if ($p1 === $p2 && $p2 === $p3) {
+                    $phrase_str = implode(' ', $p1);
+                    return "Repetition loop detected: phrase '{$phrase_str}' repeated consecutively.";
+                }
+            }
+        }
+
+        // Check 3: Lexical diversity (entropy) on articles >= 40 words
+        $total_words = count($raw_words);
+        if ($total_words >= 40) {
+            $unique_words = count(array_unique($raw_words));
+            $diversity_ratio = $unique_words / $total_words;
+            if ($diversity_ratio < 0.35) {
+                return "Repetition degeneration detected: vocabulary diversity ratio is " . round($diversity_ratio, 2) . " (minimum 0.35 required).";
+            }
+        }
+
+        return null;
+    }
+
+    private function clean_and_complete_html(string $html): string
+    {
+        $trimmed = trim($html);
+        if ($trimmed === '') {
+            return $trimmed;
+        }
+
+        // 1. If HTML does not end with closing tag, or was cut off mid-tag
+        if (substr($trimmed, -4) !== '</p>' && substr($trimmed, -5) !== '</h2>' && substr($trimmed, -5) !== '</h3>') {
+            $last_open_p = strrpos($trimmed, '<p');
+            $last_close_p = strrpos($trimmed, '</p>');
+            if ($last_open_p !== false && ($last_close_p === false || $last_open_p > $last_close_p)) {
+                $p_content = substr($trimmed, $last_open_p);
+                $last_dari = mb_strrpos($p_content, '।');
+                $last_q = mb_strrpos($p_content, '?');
+                $last_ex = mb_strrpos($p_content, '!');
+                $last_punct = max($last_dari !== false ? $last_dari : -1, $last_q !== false ? $last_q : -1, $last_ex !== false ? $last_ex : -1);
+
+                if ($last_punct !== -1) {
+                    $clean_p = mb_substr($p_content, 0, $last_punct + 1) . '</p>';
+                    $trimmed = substr($trimmed, 0, $last_open_p) . $clean_p;
+                } else {
+                    $trimmed = rtrim(substr($trimmed, 0, $last_open_p));
+                }
+            }
+        } else {
+            // 2. Check if the last paragraph ended abruptly without punctuation
+            if (preg_match('/<p>(.*?)<\/p>\s*$/us', $trimmed, $m)) {
+                $last_p_inner = $m[1];
+                $stripped_inner = trim(wp_strip_all_tags($last_p_inner));
+                $last_char = mb_substr($stripped_inner, -1);
+                if (!in_array($last_char, ['।', '?', '!', '’', '”', '"', '\''], true)) {
+                    $last_dari = mb_strrpos($last_p_inner, '।');
+                    $last_q = mb_strrpos($last_p_inner, '?');
+                    $last_ex = mb_strrpos($last_p_inner, '!');
+                    $last_punct = max($last_dari !== false ? $last_dari : -1, $last_q !== false ? $last_q : -1, $last_ex !== false ? $last_ex : -1);
+                    if ($last_punct !== -1) {
+                        $clean_inner = mb_substr($last_p_inner, 0, $last_punct + 1);
+                        $trimmed = preg_replace('/<p>(.*?)<\/p>\s*$/us', '<p>' . $clean_inner . '</p>', $trimmed);
+                    }
+                }
+            }
+        }
+
+        return $trimmed;
+    }
+
+    private function has_excessive_latin_text(string $text, int $max_allowed_latin = 4): bool
+    {
+        return ($this->detect_unauthorized_latin_words($text, $max_allowed_latin) !== null);
+    }
+
+    private function validate_news_quality(array &$news): ?string
     {
         $raw_title = (string) ($news['title'] ?? '');
         $title = trim(wp_strip_all_tags(html_entity_decode($raw_title, ENT_QUOTES, 'UTF-8')));
@@ -801,14 +933,24 @@ class KSTNews_AI_AutoPilot
             return 'Title does not contain any Bengali characters.';
         }
 
-        // 5. Title must not contain excessive Latin characters (Pure Bangla)
-        if ($this->has_excessive_latin_text($title, 4)) {
-            return 'Title contains excessive English/Latin words. Pure Bangla required.';
+        // 5. Title foreign script check (Devanagari, CJK, Cyrillic, Arabic)
+        $title_foreign = $this->detect_foreign_scripts($title);
+        if ($title_foreign) {
+            return "Title quality failed: {$title_foreign}";
         }
 
-        // 6. Body validation
+        // 6. Title must not contain unauthorized Latin words (Pure Bangla required)
+        $title_latin = $this->detect_unauthorized_latin_words($title, 0);
+        if ($title_latin) {
+            return "Title quality failed: {$title_latin}";
+        }
+
+        // 7. Body validation & Auto-healing of trailing incomplete sentences
         $raw_body = (string) ($news['articleHtml'] ?? '');
-        $clean_body = trim(wp_strip_all_tags(html_entity_decode($raw_body, ENT_QUOTES, 'UTF-8')));
+        $healed_body = $this->clean_and_complete_html($raw_body);
+        $news['articleHtml'] = $healed_body;
+
+        $clean_body = trim(wp_strip_all_tags(html_entity_decode($healed_body, ENT_QUOTES, 'UTF-8')));
         $clean_body = preg_replace('/https?:\/\/\S+/i', '', $clean_body);
 
         // Check for placeholder patterns in body
@@ -828,16 +970,29 @@ class KSTNews_AI_AutoPilot
             }
         }
 
-        // Count real Bengali characters in body
+        // 8. Body foreign script check (Devanagari, CJK, Cyrillic, Arabic, etc.)
+        $body_foreign = $this->detect_foreign_scripts($clean_body);
+        if ($body_foreign) {
+            return "Article body quality failed: {$body_foreign}";
+        }
+
+        // 9. Body repetition / token degeneration loops check
+        $body_loop = $this->detect_repetition_loops($clean_body);
+        if ($body_loop) {
+            return "Article body quality failed: {$body_loop}";
+        }
+
+        // 10. Check for unauthorized English/Latin words in body (Allow at most 1 isolated term)
+        $body_latin = $this->detect_unauthorized_latin_words($clean_body, 1);
+        if ($body_latin) {
+            return "Article body quality failed: {$body_latin}";
+        }
+
+        // 11. Count real Bengali characters in body
         preg_match_all('/[\x{0980}-\x{09FF}]/u', $clean_body, $bengali_body_chars);
         $bengali_char_count = count($bengali_body_chars[0] ?? []);
         if ($bengali_char_count < 120) {
             return "Article body contains insufficient Bengali text ({$bengali_char_count} chars, minimum 120 required).";
-        }
-
-        // Check for excessive Latin letters in body
-        if ($this->has_excessive_latin_text($clean_body, 25)) {
-            return 'Article body contains excessive mixed English text. Pure Bangla required.';
         }
 
         return null;
@@ -894,15 +1049,17 @@ class KSTNews_AI_AutoPilot
                     'messages' => [
                         [
                             'role' => 'system',
-                            'content' => 'You are a professional Bengali news editor API that outputs only valid raw JSON objects without markdown formatting or explanations.',
+                            'content' => 'You are a professional Bengali news editor API that outputs only valid raw JSON objects without markdown formatting or explanations. You write in 100% pure standard Bengali (প্রমিত বাংলা). You must never output any foreign script (Devanagari, Hindi, Japanese, Chinese, Cyrillic) or untranslated English words. You must never repeat words or phrases in loops.',
                         ],
                         [
                             'role' => 'user',
                             'content' => $prompt,
                         ],
                     ],
-                    'temperature' => 0.25,
+                    'temperature' => 0.2,
                     'max_tokens' => $max_tokens,
+                    'frequency_penalty' => 0.35,
+                    'repetition_penalty' => 1.15,
                     'reasoning' => [
                         'max_tokens' => 350,
                     ],
@@ -1071,12 +1228,14 @@ class KSTNews_AI_AutoPilot
         $prompt = "You are the Senior Chief Bengali News Editor for kstnews24.com.\n"
             . "Read the following raw Telegram post and rewrite it into a real, professional 250-300 word Bengali news article.\n\n"
             . "CRITICAL EDITORIAL RULES:\n"
-            . "1. PURE BANGLA ONLY: The headline (title) and full article body (articleHtml) must be written 100% in pure standard Bengali (প্রমিত বাংলা). Do NOT mix English sentences or English phrases into the article. Transliterate all English names, places, and foreign terms into natural Bengali phonetics.\n"
-            . "2. ZERO PLACEHOLDERS: Generate real news reporting based on the actual facts in the post. NEVER output placeholders, brackets like [Subheading] or [Paragraph], or generic phrases like 'আকর্ষণীয় বাংলা শিরোনাম' or 'Specific Bengali headline'.\n"
-            . "3. ANTI-CENSORSHIP NORMALIZATION: The raw post may contain anti-censorship apostrophes (e.g. আ'গুন, দু'র্বৃ'ত্তরা). Normalize these words into correct standard Bengali (e.g. আগুন, দুর্বৃত্তরা).\n"
-            . "4. SPAM / AD FILTER: If the post is an advertisement, promotion, betting/gambling link, or spam: set isGenuineNews to false and provide skipReason.\n"
-            . "5. ADSENSE POLICY: If the post contains graphic blood, dead bodies, or severe hate speech violating Google AdSense policies: set isAdSenseSafe to false and provide skipReason.\n"
-            . "6. SEO TAGS: Generate 5 to 8 specific, highly relevant Bengali tags for SEO (people, places, organizations, topic keywords). Always include 'kstnews24' as one of the tags.\n\n"
+            . "1. 100% PURE STANDARD BENGALI (প্রমিত বাংলা): The headline (title) and full article body (articleHtml) must be written entirely in pure standard Bengali. Absolutely ZERO foreign characters or words are allowed: NO Hindi/Devanagari letters, NO Japanese/Chinese characters, NO Cyrillic/Russian letters, NO English words (e.g. do NOT write 'injured', 'boldly', 'kind of', 'seen', 'primary' - write 'আহত', 'সাহসের সাথে', 'দেখা গেছে', 'প্রধান'). All foreign names and technical terms must be transliterated into natural Bengali phonetics.\n"
+            . "2. NO REPETITION LOOPS: Never repeat words or syllables in a loop (e.g. no loops like 'বর বর...' or repeating phrases). Write diverse, articulate, natural sentences.\n"
+            . "3. COMPLETE SENTENCES: Every sentence and paragraph must be grammatically complete and end with a Bengali Dari (।). Never end mid-sentence.\n"
+            . "4. ZERO PLACEHOLDERS: Generate real news reporting based on the actual facts in the post. NEVER output placeholders or brackets like [Subheading] or [Paragraph].\n"
+            . "5. ANTI-CENSORSHIP NORMALIZATION: The raw post may contain anti-censorship apostrophes (e.g. আ'গুন, দু'র্বৃ'ত্তরা). Normalize these words into correct standard Bengali (e.g. আগুন, দুর্বৃত্তরা).\n"
+            . "6. SPAM / AD FILTER: If the post is an advertisement, promotion, betting/gambling link, or spam: set isGenuineNews to false and provide skipReason.\n"
+            . "7. ADSENSE POLICY: If the post contains graphic blood, dead bodies, or severe hate speech violating Google AdSense policies: set isAdSenseSafe to false and provide skipReason.\n"
+            . "8. SEO TAGS: Generate 5 to 8 specific, highly relevant Bengali tags for SEO (people, places, organizations, topic keywords). Always include 'kstnews24' as one of the tags.\n\n"
             . "RAW TELEGRAM POST TO REWRITE:\n\"\"\"\n" . $safe_text . "\n\"\"\"\n\n"
             . "OUTPUT FORMAT REQUIREMENT:\n"
             . "Return ONLY one valid raw JSON object. Do not wrap in markdown fences. Keep all HTML tags inside articleHtml on a single line with double quotes escaped as \\\" or use single quotes for HTML attributes.\n"
