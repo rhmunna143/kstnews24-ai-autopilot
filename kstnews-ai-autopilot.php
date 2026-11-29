@@ -118,9 +118,9 @@ class KSTNews_AI_AutoPilot
     public function get_free_models_list(): array
     {
         return [
-            'google/gemma-4-31b-it:free' => 'Google: Gemma 4 31B (Free - Recommended)',
+            'nvidia/nemotron-3.5-lightning:free' => 'NVIDIA: Nemotron 3.5 Lightning (Free - Fast & High Limit)',
+            'google/gemma-4-31b-it:free' => 'Google: Gemma 4 31B (Free - Multilingual)',
             'google/gemma-4-26b-a4b-it:free' => 'Google: Gemma 4 26B A4B (Free - High Quality)',
-            'nvidia/nemotron-3.5-lightning:free' => 'NVIDIA: Nemotron 3.5 Lightning (Free - Fast)',
             'nvidia/nemotron-3-ultra-550b-a55b:free' => 'NVIDIA: Nemotron 3 Ultra 550B (Free - Powerful)',
             'openrouter/free' => 'OpenRouter: Free Auto-Router (Free)',
             'nvidia/nemotron-3.5-super-vl:free' => 'NVIDIA: Nemotron 3.5 Super VL (Free)',
@@ -422,7 +422,8 @@ class KSTNews_AI_AutoPilot
             wp_send_json_error(['message' => 'Unauthorized access.']);
         }
 
-        $result = $this->run_pipeline(true);
+        $override_model = !empty($_POST['or_model']) ? sanitize_text_field($_POST['or_model']) : null;
+        $result = $this->run_pipeline(true, $override_model);
 
         if (ob_get_length()) {
             ob_clean();
@@ -443,7 +444,7 @@ class KSTNews_AI_AutoPilot
         update_option($this->log_key, array_slice($logs, 0, 30));
     }
 
-    public function run_pipeline(bool $is_manual = false): array
+    public function run_pipeline(bool $is_manual = false, ?string $override_model = null): array
     {
         // Prevent concurrent overlapping runs
         if (!$is_manual) {
@@ -457,7 +458,9 @@ class KSTNews_AI_AutoPilot
 
         $settings = $this->get_settings();
         $api_keys = $this->get_api_keys_list();
-        $model = trim($settings['or_model']);
+        $model = (!empty($override_model) && $override_model !== 'custom')
+            ? trim($override_model)
+            : trim($settings['or_model']);
         $channel = trim($settings['tg_channel'], '@/ ');
         $status = $settings['post_status'];
 
@@ -584,7 +587,7 @@ class KSTNews_AI_AutoPilot
         $msg_id = $tg_post['id'];
         $published_posts = [];
 
-        $news = $this->polish_with_openrouter($tg_post['text'], $api_keys, $model);
+        $news = $this->polish_with_openrouter($tg_post['text'], $api_keys, $model, $is_manual);
         if (!$news || isset($news['error'])) {
             $err = $news['error'] ?? 'Invalid AI response';
             $this->add_log($msg_id, 'AI Error', $err);
@@ -765,10 +768,33 @@ class KSTNews_AI_AutoPilot
 
         // Allowed brand names and common institutional Bangladeshi news abbreviations
         $allowed_terms = [
-            'kstnews24', 'kstnews',
-            'dohs', 'igp', 'db', 'sb', 'rab', 'bnp', 'al', 'buet', 'du', 'ru',
-            'acc', 'bgb', 'un', 'usa', 'uk', 'eu', 'fifa', 'icc', 'covid',
-            'id', 'nid', 'ssc', 'hsc', 'gdp', 'nato',
+            'kstnews24',
+            'kstnews',
+            'dohs',
+            'igp',
+            'db',
+            'sb',
+            'rab',
+            'bnp',
+            'al',
+            'buet',
+            'du',
+            'ru',
+            'acc',
+            'bgb',
+            'un',
+            'usa',
+            'uk',
+            'eu',
+            'fifa',
+            'icc',
+            'covid',
+            'id',
+            'nid',
+            'ssc',
+            'hsc',
+            'gdp',
+            'nato',
         ];
         $clean = preg_replace('/\b(' . implode('|', $allowed_terms) . ')\b/i', '', $clean);
 
@@ -998,7 +1024,7 @@ class KSTNews_AI_AutoPilot
         return null;
     }
 
-    private function call_openrouter_raw($api_key, string $model, string $prompt, int $max_tokens = 2200, int $timeout = 45, bool $allow_fallback = true, bool $validate_as_news = false): array
+    private function call_openrouter_raw($api_key, string $model, string $prompt, int $max_tokens = 2200, int $timeout = 45, bool $allow_fallback = true, bool $validate_as_news = false, bool $is_manual = false): array
     {
         $keys = [];
         if (is_array($api_key)) {
@@ -1014,7 +1040,7 @@ class KSTNews_AI_AutoPilot
             return ['error' => 'No OpenRouter API key configured.'];
         }
 
-        $clean_model = trim($model) ?: 'google/gemma-4-31b-it:free';
+        $clean_model = trim($model) ?: 'nvidia/nemotron-3.5-lightning:free';
         $endpoint = 'https://openrouter.ai/api/v1/chat/completions';
 
         if ($allow_fallback) {
@@ -1028,19 +1054,21 @@ class KSTNews_AI_AutoPilot
             $candidate_models = [$clean_model];
         }
 
-        $last_error = 'Empty output from all API keys and candidate models.';
+        $last_error = 'All candidate models and API keys were exhausted without a valid response.';
         $key_count = count($keys);
+        $any_key_attempted = false;
 
         // Key-rotation loop: iterate through available API keys on rate limit/quota errors
         foreach ($keys as $k_idx => $current_key) {
-            if ($key_count > 1 && get_transient('kst_key_rl_' . md5($current_key))) {
+            if (!$is_manual && $key_count > 1 && get_transient('kst_key_rl_' . md5($current_key))) {
                 continue;
             }
 
+            $any_key_attempted = true;
             $key_failed_account_level = false;
 
             foreach ($candidate_models as $try_model) {
-                if ($try_model !== $clean_model && get_transient('kst_rl_' . md5($try_model))) {
+                if (!$is_manual && $try_model !== $clean_model && get_transient('kst_rl_' . md5($try_model))) {
                     continue;
                 }
 
@@ -1058,12 +1086,15 @@ class KSTNews_AI_AutoPilot
                     ],
                     'temperature' => 0.2,
                     'max_tokens' => $max_tokens,
-                    'frequency_penalty' => 0.35,
-                    'repetition_penalty' => 1.15,
-                    'reasoning' => [
-                        'max_tokens' => 350,
-                    ],
+                    'frequency_penalty' => 0.3,
+                    'presence_penalty' => 0.2,
                 ];
+
+                if (strpos($try_model, 'reasoning') !== false || strpos($try_model, 'r1') !== false) {
+                    $payload['reasoning'] = [
+                        'max_tokens' => 350,
+                    ];
+                }
 
                 $json_payload = wp_json_encode($payload);
 
@@ -1117,11 +1148,9 @@ class KSTNews_AI_AutoPilot
 
                     if ($http_code === 429 || stripos((string) $err_msg, 'rate limit') !== false) {
                         set_transient('kst_rl_' . md5($try_model), 1, 90);
-                        if ($key_count > 1) {
-                            set_transient('kst_key_rl_' . md5($current_key), 1, 60);
-                            $key_failed_account_level = true;
-                            break;
-                        }
+                        // Do NOT break out of candidate models loop on a per-model 429!
+                        // Immediately cascade to the next candidate model on this key.
+                        continue;
                     }
 
                     continue;
@@ -1218,10 +1247,14 @@ class KSTNews_AI_AutoPilot
             }
         } // End keys loop
 
+        if (!$any_key_attempted) {
+            $last_error = 'All configured OpenRouter API keys are currently in cooldown from previous rate limits. Cooldown expires in ~60 seconds.';
+        }
+
         return ['error' => $last_error];
     }
 
-    private function polish_with_openrouter(string $raw_text, $api_key, string $model): ?array
+    private function polish_with_openrouter(string $raw_text, $api_key, string $model, bool $is_manual = false): ?array
     {
         $safe_text = mb_substr(trim($raw_text), 0, 3500);
 
@@ -1254,7 +1287,7 @@ class KSTNews_AI_AutoPilot
             . "}";
 
         // Use validate_as_news = true so the model loop automatically cascades on JSON or Quality Gate errors
-        $res = $this->call_openrouter_raw($api_key, $model, $prompt, 2800, 45, true, true);
+        $res = $this->call_openrouter_raw($api_key, $model, $prompt, 2800, 45, true, true, $is_manual);
         if (isset($res['error'])) {
             return ['error' => $res['error']];
         }
@@ -1724,7 +1757,8 @@ class KSTNews_AI_AutoPilot
                                     <input type="number" name="daily_limit" min="1" max="1000"
                                         value="<?php echo esc_attr($settings['daily_limit'] ?? 150); ?>" class="small-text" />
                                     <p class="description">Maximum posts to publish in a 24-hour window (Default:
-                                        <code>150</code>). Autopilot pauses automatically when this limit is reached.</p>
+                                        <code>150</code>). Autopilot pauses automatically when this limit is reached.
+                                    </p>
                                 </td>
                             </tr>
                             <tr>
@@ -1760,9 +1794,11 @@ class KSTNews_AI_AutoPilot
                     <p><strong>Last Processed Telegram ID:</strong> <code><?php echo esc_html($last_id ?: 'None yet'); ?></code>
                     </p>
                     <p><strong>24-Hour Published Count:</strong>
-                        <code><?php echo esc_html($count_24h); ?> / <?php echo esc_html($limit_24h); ?> posts</code></p>
+                        <code><?php echo esc_html($count_24h); ?> / <?php echo esc_html($limit_24h); ?> posts</code>
+                    </p>
                     <p><strong>Configured API Keys:</strong>
-                        <code><?php echo count($configured_keys); ?> active key(s) in pool</code></p>
+                        <code><?php echo count($configured_keys); ?> active key(s) in pool</code>
+                    </p>
                     <p><strong>Standard Post Author:</strong> <code>ওয়েব ডেস্ক - প্রতিনিধি</code></p>
                     <p><strong>Last Automated Run:</strong>
                         <code><?php
@@ -2100,6 +2136,11 @@ class KSTNews_AI_AutoPilot
                     const formData = new FormData();
                     formData.append('action', 'kst_run_pipeline_ajax');
                     formData.append('security', ajaxNonce);
+
+                    const selModelInput = document.getElementById('kst-or-model');
+                    if (selModelInput && selModelInput.value.trim() !== '') {
+                        formData.append('or_model', selModelInput.value.trim());
+                    }
 
                     fetch(ajaxurl, {
                         method: 'POST',
