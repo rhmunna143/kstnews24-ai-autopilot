@@ -739,8 +739,14 @@ class KSTNews_AI_AutoPilot
         $clean = wp_strip_all_tags(html_entity_decode($text, ENT_QUOTES, 'UTF-8'));
         // Strip URLs
         $clean = preg_replace('/https?:\/\/\S+/i', '', $clean);
-        // Strip allowed brand/tag names
-        $clean = str_ireplace(['kstnews24', 'kstnews'], '', $clean);
+
+        // Strip allowed brand names and common institutional Bangladeshi news abbreviations
+        $allowed_terms = [
+            'kstnews24', 'kstnews',
+            'dohs', 'igp', 'db', 'sb', 'rab', 'bnp', 'al', 'buet', 'du', 'ru',
+            'acc', 'bgb', 'un', 'usa', 'uk', 'eu', 'fifa', 'icc', 'covid',
+        ];
+        $clean = preg_replace('/\b(' . implode('|', $allowed_terms) . ')\b/i', '', $clean);
 
         preg_match_all('/[a-zA-Z]/', $clean, $latin_matches);
         $latin_count = count($latin_matches[0] ?? []);
@@ -837,7 +843,7 @@ class KSTNews_AI_AutoPilot
         return null;
     }
 
-    private function call_openrouter_raw($api_key, string $model, string $prompt, int $max_tokens = 2200, int $timeout = 45, bool $allow_fallback = true): array
+    private function call_openrouter_raw($api_key, string $model, string $prompt, int $max_tokens = 2200, int $timeout = 45, bool $allow_fallback = true, bool $validate_as_news = false): array
     {
         $keys = [];
         if (is_array($api_key)) {
@@ -994,6 +1000,48 @@ class KSTNews_AI_AutoPilot
                 }
 
                 if ($text !== '') {
+                    // Deep validation: verify JSON validity and quality BEFORE accepting this model
+                    if ($validate_as_news) {
+                        $parsed = $this->extract_clean_json($text);
+                        if (!$parsed) {
+                            $last_error = "Model {$try_model} returned invalid JSON formatting. Rotating to next model...";
+                            set_transient('kst_rl_' . md5($try_model), 1, 60);
+                            continue; // Rotate to next candidate model!
+                        }
+
+                        // If flagged as non-news or AdSense violation, return cleanly
+                        if (
+                            (isset($parsed['isGenuineNews']) && empty($parsed['isGenuineNews'])) ||
+                            (isset($parsed['isAdSenseSafe']) && empty($parsed['isAdSenseSafe']))
+                        ) {
+                            $parsed['used_model'] = $data['model'] ?? $try_model;
+                            $parsed['used_key_index'] = $k_idx + 1;
+                            return [
+                                'text' => $text,
+                                'parsed' => $parsed,
+                                'model' => $data['model'] ?? $try_model,
+                                'key_index' => $k_idx + 1,
+                            ];
+                        }
+
+                        // Quality Gate check
+                        $gate_err = $this->validate_news_quality($parsed);
+                        if ($gate_err) {
+                            $last_error = "Model {$try_model} quality check failed ({$gate_err}). Rotating to next model...";
+                            set_transient('kst_rl_' . md5($try_model), 1, 60);
+                            continue; // Rotate to next candidate model!
+                        }
+
+                        $parsed['used_model'] = $data['model'] ?? $try_model;
+                        $parsed['used_key_index'] = $k_idx + 1;
+                        return [
+                            'text' => $text,
+                            'parsed' => $parsed,
+                            'model' => $data['model'] ?? $try_model,
+                            'key_index' => $k_idx + 1,
+                        ];
+                    }
+
                     return [
                         'text' => $text,
                         'model' => $data['model'] ?? $try_model,
@@ -1031,7 +1079,8 @@ class KSTNews_AI_AutoPilot
             . "6. SEO TAGS: Generate 5 to 8 specific, highly relevant Bengali tags for SEO (people, places, organizations, topic keywords). Always include 'kstnews24' as one of the tags.\n\n"
             . "RAW TELEGRAM POST TO REWRITE:\n\"\"\"\n" . $safe_text . "\n\"\"\"\n\n"
             . "OUTPUT FORMAT REQUIREMENT:\n"
-            . "Return ONLY one valid raw JSON object. Do not wrap in markdown fences. Keep all HTML tags inside articleHtml on a single escaped line with double quotes escaped as \\\" or use single quotes for HTML attributes.\n"
+            . "Return ONLY one valid raw JSON object. Do not wrap in markdown fences. Keep all HTML tags inside articleHtml on a single line with double quotes escaped as \\\" or use single quotes for HTML attributes.\n"
+            . "CRITICAL JSON SYNTAX RULE: Inside articleHtml, NEVER use unescaped double quotes (\"). Instead of double quotes in text quotes, use single quotes (') or Bengali quotation marks (‘...’ / “...”) so the JSON syntax remains 100% valid.\n"
             . "JSON Schema:\n"
             . "{\n"
             . "  \"isGenuineNews\": true,\n"
@@ -1045,12 +1094,17 @@ class KSTNews_AI_AutoPilot
             . "  \"tags\": [\"ট্যাগ১\", \"ট্যাগ২\", \"ট্যাগ৩\", \"ট্যাগ৪\", \"ট্যাগ৫\", \"kstnews24\"]\n"
             . "}";
 
-        $res = $this->call_openrouter_raw($api_key, $model, $prompt, 2200, 45, true);
+        // Use validate_as_news = true so the model loop automatically cascades on JSON or Quality Gate errors
+        $res = $this->call_openrouter_raw($api_key, $model, $prompt, 2800, 45, true, true);
         if (isset($res['error'])) {
             return ['error' => $res['error']];
         }
 
-        $parsed = $this->extract_clean_json($res['text']);
+        if (!empty($res['parsed']) && is_array($res['parsed'])) {
+            return $res['parsed'];
+        }
+
+        $parsed = $this->extract_clean_json($res['text'] ?? '');
 
         if (!$parsed) {
             return ['error' => 'AI returned invalid JSON formatting. Try again or check post text.'];
@@ -1095,63 +1149,131 @@ class KSTNews_AI_AutoPilot
             return $decoded;
         }
 
-        // 3. Scan all candidate '{' positions
-        $len = strlen($cleaned);
-        $brace_positions = [];
-        for ($i = 0; $i < $len; $i++) {
-            if ($cleaned[$i] === '{') {
-                $brace_positions[] = $i;
-            }
-        }
-
+        // 3. Locate outer braces
+        $first_brace = strpos($cleaned, '{');
         $last_brace = strrpos($cleaned, '}');
-        if ($last_brace === false || empty($brace_positions)) {
-            return null;
+
+        if ($first_brace !== false) {
+            $json_str = ($last_brace !== false && $last_brace > $first_brace)
+                ? substr($cleaned, $first_brace, $last_brace - $first_brace + 1)
+                : substr($cleaned, $first_brace);
+
+            // 3a. Remove trailing commas before } or ]
+            $fixed_commas = preg_replace('/,\s*([\]}])/m', '$1', $json_str);
+            $decoded = json_decode($fixed_commas, true);
+            if (is_array($decoded) && (isset($decoded['isGenuineNews']) || isset($decoded['title']))) {
+                return $decoded;
+            }
+
+            // 3b. If truncated, try closing open quotes, brackets, and braces
+            $open_braces = substr_count($json_str, '{') - substr_count($json_str, '}');
+            $open_brackets = substr_count($json_str, '[') - substr_count($json_str, ']');
+            $patched = rtrim($json_str, " \t\n\r,");
+
+            preg_match_all('/(?<!\\\\)"/', $patched, $quote_matches);
+            if (count($quote_matches[0] ?? []) % 2 !== 0) {
+                $patched .= '"';
+            }
+            if ($open_brackets > 0) {
+                $patched .= str_repeat(']', $open_brackets);
+            }
+            if ($open_braces > 0) {
+                $patched .= str_repeat('}', $open_braces);
+            }
+            $patched = preg_replace('/,\s*([\]}])/m', '$1', $patched);
+            $decoded = json_decode($patched, true);
+            if (is_array($decoded) && (isset($decoded['isGenuineNews']) || isset($decoded['title']))) {
+                return $decoded;
+            }
+
+            // 3c. Control characters / unescaped newlines inside strings
+            $sanitized = preg_replace('/[[:cntrl:]]/u', ' ', $fixed_commas);
+            $decoded = json_decode($sanitized, true);
+            if (is_array($decoded) && (isset($decoded['isGenuineNews']) || isset($decoded['title']))) {
+                return $decoded;
+            }
         }
 
-        // Check each { starting point against last_brace (in reverse order first)
-        $reversed = array_reverse($brace_positions);
-        foreach ($reversed as $start) {
-            if ($start >= $last_brace)
-                continue;
-            $candidate = substr($cleaned, $start, $last_brace - $start + 1);
+        // 4. Regex Field Extractor Fallback (recovers unescaped quotes in articleHtml, etc.)
+        return $this->extract_fields_fallback($cleaned);
+    }
 
-            $p = json_decode($candidate, true);
-            if (is_array($p) && (isset($p['isGenuineNews']) || isset($p['title']))) {
-                return $p;
-            }
+    private function extract_fields_fallback(string $text): ?array
+    {
+        $result = [
+            'isGenuineNews' => true,
+            'isAdSenseSafe' => true,
+            'skipReason' => '',
+            'title' => '',
+            'englishSlug' => '',
+            'metaDescription' => '',
+            'categories' => ['জাতীয়'],
+            'articleHtml' => '',
+            'tags' => [],
+        ];
 
-            // Sanitized control characters (newlines, tabs inside unescaped strings)
-            $sanitized = preg_replace('/[[:cntrl:]]/u', ' ', $candidate);
-            $p = json_decode($sanitized, true);
-            if (is_array($p) && (isset($p['isGenuineNews']) || isset($p['title']))) {
-                return $p;
+        // Check isGenuineNews & isAdSenseSafe
+        if (preg_match('/"isGenuineNews"\s*:\s*(false|true)/i', $text, $m)) {
+            $result['isGenuineNews'] = (strtolower($m[1]) === 'true');
+        }
+        if (preg_match('/"isAdSenseSafe"\s*:\s*(false|true)/i', $text, $m)) {
+            $result['isAdSenseSafe'] = (strtolower($m[1]) === 'true');
+        }
+        if (preg_match('/"skipReason"\s*:\s*"([^"]*)"/i', $text, $m)) {
+            $result['skipReason'] = trim($m[1]);
+        }
+
+        // Extract title
+        if (preg_match('/"title"\s*:\s*"([^"\r\n]+)"/i', $text, $m)) {
+            $result['title'] = trim($m[1]);
+        } elseif (preg_match('/"title"\s*:\s*"(.*?)(?="[\s,\r\n]*"(?:englishSlug|metaDescription|categories|articleHtml|tags))/is', $text, $m)) {
+            $result['title'] = trim($m[1]);
+        }
+
+        // Extract englishSlug
+        if (preg_match('/"englishSlug"\s*:\s*"([^"\r\n]+)"/i', $text, $m)) {
+            $result['englishSlug'] = trim($m[1]);
+        }
+
+        // Extract metaDescription
+        if (preg_match('/"metaDescription"\s*:\s*"([^"\r\n]+)"/i', $text, $m)) {
+            $result['metaDescription'] = trim($m[1]);
+        } elseif (preg_match('/"metaDescription"\s*:\s*"(.*?)(?="[\s,\r\n]*"(?:categories|articleHtml|tags))/is', $text, $m)) {
+            $result['metaDescription'] = trim($m[1]);
+        }
+
+        // Extract categories
+        if (preg_match('/"categories"\s*:\s*\[(.*?)\]/is', $text, $m)) {
+            preg_match_all('/"([^"]+)"/', $m[1], $cat_matches);
+            if (!empty($cat_matches[1])) {
+                $result['categories'] = array_values(array_filter(array_map('trim', $cat_matches[1])));
             }
         }
 
-        // 4. Also check balanced brace pairs
-        foreach ($brace_positions as $start) {
-            $depth = 0;
-            for ($j = $start; $j < $len; $j++) {
-                if ($cleaned[$j] === '{') {
-                    $depth++;
-                } elseif ($cleaned[$j] === '}') {
-                    $depth--;
-                    if ($depth === 0) {
-                        $candidate = substr($cleaned, $start, $j - $start + 1);
-                        $p = json_decode($candidate, true);
-                        if (is_array($p) && (isset($p['isGenuineNews']) || isset($p['title']))) {
-                            return $p;
-                        }
-                        $sanitized = preg_replace('/[[:cntrl:]]/u', ' ', $candidate);
-                        $p = json_decode($sanitized, true);
-                        if (is_array($p) && (isset($p['isGenuineNews']) || isset($p['title']))) {
-                            return $p;
-                        }
-                        break;
-                    }
-                }
+        // Extract articleHtml - match from "articleHtml": " up to next field or end of object
+        if (preg_match('/"articleHtml"\s*:\s*"(.*?)(?="[\s,\r\n]*"tags"[\s,\r\n]*:|\s*"\s*\}\s*$)/is', $text, $m)) {
+            $body = $m[1];
+            $body = rtrim($body, "\" \t\r\n");
+            $result['articleHtml'] = $body;
+        } elseif (preg_match('/"articleHtml"\s*:\s*"([^"]+)"/is', $text, $m)) {
+            $result['articleHtml'] = trim($m[1]);
+        }
+
+        // Extract tags
+        if (preg_match('/"tags"\s*:\s*\[(.*?)\]/is', $text, $m)) {
+            preg_match_all('/"([^"]+)"/', $m[1], $tag_matches);
+            if (!empty($tag_matches[1])) {
+                $result['tags'] = array_values(array_filter(array_map('trim', $tag_matches[1])));
             }
+        }
+
+        // Clean slashes
+        $result['title'] = stripslashes($result['title']);
+        $result['articleHtml'] = stripslashes($result['articleHtml']);
+        $result['metaDescription'] = stripslashes($result['metaDescription']);
+
+        if (!empty($result['title']) && (!empty($result['articleHtml']) || !empty($result['skipReason']))) {
+            return $result;
         }
 
         return null;
